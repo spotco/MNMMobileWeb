@@ -17,6 +17,7 @@ import {
   Team,
 } from '../Constants.js';
 import { BotBase } from '../ai/BotBase.js';
+import { ImprovedAIController } from '../ai/ImprovedAI.js';
 import { TeamBase } from '../ai/TeamBase.js';
 import {
   RotateFadeOutSPParticle,
@@ -105,6 +106,7 @@ export class LevelController {
 
     this.m_commentaryManager = new InGameCommentaryManager(main);
     this._control_manager = new MNMTouchControlManager(main);
+    this.m_improvedAI = new ImprovedAIController(this.main);
 
     this._currentDifficulty = Difficulty.Easy;
     this.__commentary_last_team_to_own_ball = Team.None;
@@ -141,6 +143,7 @@ export class LevelController {
   StartLevel(startMode = StartMode.Sequence) {
     this.main.audioController?.PlayEffect('crowd');
     this.ResetLevel();
+    this.m_improvedAI?.reset();
     this._control_manager.i_initialize();
 
     this.m_commentaryManager = new InGameCommentaryManager(this.main);
@@ -351,6 +354,7 @@ export class LevelController {
 
     this.m_playerTeam = null;
     this.m_enemyTeam = null;
+    this.m_improvedAI?.reset();
     this.m_looseBalls.length = 0;
     this.m_playerTeamFootballers.length = 0;
     this.m_enemyTeamFootballers.length = 0;
@@ -420,6 +424,14 @@ export class LevelController {
 
   notify_pause_button_toggled() {
     this._control_manager.notify_pause_button_toggled();
+  }
+
+  onAIModeChanged(enabled) {
+    if (!enabled) {
+      this.m_improvedAI?.restoreClassicAI();
+    } else {
+      this.m_improvedAI?.reset();
+    }
   }
 
   hasPlayerBall() {
@@ -509,12 +521,19 @@ export class LevelController {
       this.m_looseBalls[i].fixedUpdate();
     }
 
-    // Update enemy AI team & bots (internally checks PauseFlags.TimeOut | PauseFlags.Ai)
-    if (this.m_enemyTeam) {
-      this.m_enemyTeam.FixedUpdate(FIXED_DT);
-      for (let i = 0; i < this.m_enemyTeam.TeamMembers.length; i++) {
-        this.m_enemyTeam.TeamMembers[i].FixedUpdate(FIXED_DT);
+    // Update AI: Classic Unity C# AI when Improved AI is OFF, ImprovedAIController when ON
+    if (!this.main.isImprovedAI()) {
+      if (this.m_enemyTeam) {
+        this.m_enemyTeam.FixedUpdate(FIXED_DT);
+        for (let i = 0; i < this.m_enemyTeam.TeamMembers.length; i++) {
+          this.m_enemyTeam.TeamMembers[i].FixedUpdate(FIXED_DT);
+        }
       }
+    } else if (
+      this.m_currentMode === LevelControllerMode.GamePlay &&
+      !this.main.isPaused(PauseFlags.TimeOut | PauseFlags.Ai)
+    ) {
+      this.m_improvedAI?.fixedUpdate(FIXED_DT);
     }
 
     this.m_commentaryManager.i_update();

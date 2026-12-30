@@ -6,6 +6,7 @@ const DEFAULT_SAVE = Object.freeze({
   totalGoalsScored: 0,
   totalGoalsConceded: 0,
   muted: false,
+  improvedAI: false,
 });
 
 export class SaveManager {
@@ -34,6 +35,7 @@ export class SaveManager {
               ? Math.max(0, Math.floor(parsed.totalGoalsConceded))
               : DEFAULT_SAVE.totalGoalsConceded,
             muted: Boolean(parsed.muted),
+            improvedAI: Boolean(parsed.improvedAI),
           };
         }
       }
@@ -80,6 +82,15 @@ export class SaveManager {
 
   isMuted() {
     return Boolean(this._data.muted);
+  }
+
+  setImprovedAI(bool) {
+    this._data.improvedAI = Boolean(bool);
+    this.save();
+  }
+
+  isImprovedAI() {
+    return Boolean(this._data.improvedAI);
   }
 
   getStats() {

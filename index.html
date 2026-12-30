@@ -148,6 +148,40 @@
       line-height: 1;
     }
 
+    #ui-controls #btn-ai-mode {
+      width: auto;
+      min-width: 118px;
+      height: 44px;
+      padding: 0 12px;
+      gap: 6px;
+      font-family: 'Gadugi', system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      white-space: nowrap;
+    }
+
+    #btn-ai-mode .ai-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #8f9bb6;
+      flex-shrink: 0;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    #ui-controls #btn-ai-mode.is-improved {
+      border-color: rgba(106, 255, 168, 0.85);
+      color: #8dffbe;
+      background: rgba(10, 44, 34, 0.92);
+      opacity: 1;
+    }
+
+    #ui-controls #btn-ai-mode.is-improved .ai-dot {
+      background: #6affa8;
+      box-shadow: 0 0 8px rgba(106, 255, 168, 0.85);
+    }
+
     #btn-mute .icon-muted {
       display: none;
     }
@@ -281,6 +315,25 @@
       body.is-touch #ui-controls button svg {
         width: 20px;
         height: 20px;
+      }
+
+      body.is-touch #ui-controls #btn-ai-mode {
+        width: 64px;
+        min-width: 64px;
+        height: auto;
+        min-height: 42px;
+        padding: 4px 2px;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 10px;
+        line-height: 1.1;
+        white-space: normal;
+        text-align: center;
+      }
+
+      body.is-touch #ui-controls #btn-ai-mode .ai-dot {
+        width: 6px;
+        height: 6px;
       }
 
       body.is-touch[data-panel="GamePanel"] #mobile-status-bar {
@@ -545,6 +598,60 @@
     .help-gold { color: #ffd525; font-weight: 800; }
     .help-green { color: #7dff9b; font-weight: 800; }
 
+    #help-ai-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(106, 255, 168, 0.28);
+    }
+
+    .help-ai-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      font-size: 12.5px;
+      line-height: 1.3;
+      color: #c8d4ec;
+    }
+
+    .help-ai-info strong {
+      color: #ffffff;
+      font-size: 13.5px;
+    }
+
+    #btn-help-ai-toggle {
+      flex-shrink: 0;
+      min-width: 112px;
+      min-height: 40px;
+      padding: 6px 12px;
+      border: 1.5px solid rgba(255, 255, 255, 0.3);
+      border-radius: 10px;
+      background: rgba(16, 24, 46, 0.9);
+      color: #e6ecf8;
+      font-family: 'Gadugi', system-ui, sans-serif;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      touch-action: manipulation;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.08s ease;
+    }
+
+    #btn-help-ai-toggle:active {
+      transform: scale(0.96);
+    }
+
+    #btn-help-ai-toggle.is-improved {
+      border-color: rgba(106, 255, 168, 0.88);
+      background: rgba(10, 52, 38, 0.95);
+      color: #8dffbe;
+    }
+
     #btn-help-play {
       width: 100%;
       min-height: 46px;
@@ -582,6 +689,13 @@
         padding: 7px 10px;
         font-size: 12.5px;
         line-height: 1.3;
+      }
+      #help-ai-row {
+        padding: 7px 10px;
+        margin-bottom: 8px;
+      }
+      #btn-help-ai-toggle {
+        min-height: 36px;
       }
       #btn-help-play {
         min-height: 40px;
@@ -693,6 +807,10 @@
       </svg>
     </button>
     <button id="btn-help" type="button" aria-label="How to Play" aria-pressed="false" title="How to Play (?)">?</button>
+    <button id="btn-ai-mode" type="button" aria-label="Toggle AI Mode" aria-pressed="false" title="Toggle Improved AI (I)">
+      <span class="ai-dot" aria-hidden="true"></span>
+      <span class="ai-label">AI: CLASSIC</span>
+    </button>
     <button id="btn-restart" type="button" aria-label="Restart Match" title="Restart Match (R)" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
@@ -721,12 +839,19 @@
           <div><strong>WITHOUT BALL / TACTICS:</strong> Tap <span class="help-green">TIMEOUT</span> (or tap a <span class="help-blue">BLUE player</span>) to freeze time, <strong>drag BLUE players</strong> to draw run paths, then tap <span class="help-green">RESUME</span>!</div>
         </li>
       </ul>
+      <div id="help-ai-row">
+        <div class="help-ai-info">
+          <strong>AI MODE (Key: I)</strong>
+          <span>Smarter Blue teammates (overridden by your commands) &amp; level-scaled Red enemies Q1&ndash;Q4.</span>
+        </div>
+        <button id="btn-help-ai-toggle" type="button" aria-pressed="false">CLASSIC AI</button>
+      </div>
       <button id="btn-help-play" type="button">GOT IT &mdash; PLAY!</button>
     </div>
   </div>
 
   <div id="controls-hint">
-    Click: Move &bull; Double-Click / Right-Drag: Throw &bull; Space / Click Teammate: Timeout &bull; WASD: Steer &bull; M: Mute &bull; R: Restart &bull; ?: Help
+    Click: Move &bull; Double-Click / Right-Drag: Throw &bull; Space / Click Teammate: Timeout &bull; WASD: Steer &bull; I: AI Mode &bull; M: Mute &bull; R: Restart &bull; ?: Help
   </div>
 
   <a id="source-link" href="https://github.com/spotco/MNM_Mobile" target="_blank" rel="noopener noreferrer">original source</a>

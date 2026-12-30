@@ -59,6 +59,8 @@ export class GenericFootballer {
     this._is_timeout = false;
     this._command_move_to_point = { x: 0, y: 0 };
     this._has_command_move_to_point = false;
+    this._playerCommandHoldCt = 0;
+    this._aiVel = { x: 0, y: 0 };
 
     this._last_pos = { x: 0, y: 0 };
     this._calc_vel = { x: 0, y: 0 };
@@ -79,6 +81,8 @@ export class GenericFootballer {
     this._hopY = 0;
     this._has_command_move_to_point = false;
     this._is_timeout = false;
+    this._playerCommandHoldCt = 0;
+    this._aiVel = { x: 0, y: 0 };
     this._last_pos = { x: this.pos.x, y: this.pos.y };
     this._calc_vel = { x: 0, y: 0 };
 
@@ -396,6 +400,7 @@ export class GenericFootballer {
       this.pos.y = this._command_move_to_point.y;
       this._current_mode = GenericFootballerMode.Idle;
       this._has_command_move_to_point = false;
+      this._playerCommandHoldCt = 45;
     } else {
       this.pos.x += (dx / dist) * speed;
       this.pos.y += (dy / dist) * speed;
@@ -582,6 +587,9 @@ export class GenericFootballer {
   CommandMoveTo(pos) {
     if (!this.can_take_commands()) return;
     this._command_move_to_point = { x: pos.x, y: pos.y };
+    this._aiVel.x = 0;
+    this._aiVel.y = 0;
+    this._playerCommandHoldCt = 45;
 
     if (this._current_mode !== GenericFootballerMode.Stunned) {
       this._current_mode = GenericFootballerMode.CommandMoving;

@@ -432,7 +432,7 @@ export class UiPanelGame {
 
     // 7. Tactical Timeout Banner (desktop canvas banner; mobile uses crisp DOM status banner)
     if (isTimeout && !this.main.isTouchInput) {
-      const bannerW = 670;
+      const bannerW = 550;
       const bannerH = 42;
       const bannerX = (CANVAS_WIDTH - bannerW) * 0.5;
       const bannerY = 14;
@@ -442,7 +442,7 @@ export class UiPanelGame {
       hud.drawRoundRect(bannerX, bannerY, bannerW, bannerH, 10, 'rgba(10, 14, 28, 0.88)', 1);
       hud.drawOutlinedText(bannerText, CANVAS_WIDTH * 0.5, bannerY + bannerH * 0.5 + 1, {
         font: 'Gadugi',
-        size: 19,
+        size: 17,
         weight: 'bold',
         color: '#ffd525',
         shadowColor: '#000000',
@@ -450,7 +450,7 @@ export class UiPanelGame {
         shadowOffsetY: 2,
         align: 'center',
         baseline: 'middle',
-        maxWidth: bannerW - 28,
+        maxWidth: bannerW - 24,
       });
     }
 

@@ -72,6 +72,7 @@ export class MainApp {
     this.hudCanvas = document.getElementById('hud-canvas');
     this.btnMute = document.getElementById('btn-mute');
     this.btnHelp = document.getElementById('btn-help');
+    this.btnAiMode = document.getElementById('btn-ai-mode');
     this.btnRestart = document.getElementById('btn-restart');
     this.btnTvSkip = document.getElementById('btn-tv-skip');
     this.mobileStatusBar = document.getElementById('mobile-status-bar');
@@ -81,6 +82,7 @@ export class MainApp {
     this.helpModal = document.getElementById('help-modal');
     this.btnHelpClose = document.getElementById('btn-help-close');
     this.btnHelpPlay = document.getElementById('btn-help-play');
+    this.btnHelpAiToggle = document.getElementById('btn-help-ai-toggle');
 
     this.isTouchInput = Boolean(
       (typeof window !== 'undefined' &&
@@ -89,7 +91,9 @@ export class MainApp {
         (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
     );
     this._helpModalOpen = false;
+    this._improvedAI = false;
     this._uiMutedState = null;
+    this._uiImprovedAIState = null;
     this._uiRestartVisible = null;
     this._uiTvSkipVisible = null;
     this._uiStatusText = '';
@@ -240,6 +244,27 @@ export class MainApp {
     return nextMuted;
   }
 
+  isImprovedAI() {
+    return Boolean(this._improvedAI);
+  }
+
+  setImprovedAI(bool) {
+    const val = Boolean(bool);
+    if (this._improvedAI === val) {
+      this._syncUiControls();
+      return val;
+    }
+    this._improvedAI = val;
+    this.saveManager.setImprovedAI(val);
+    this.levelController?.onAIModeChanged(val);
+    this._syncUiControls();
+    return val;
+  }
+
+  toggleImprovedAI() {
+    return this.setImprovedAI(!this._improvedAI);
+  }
+
   restartCurrentMatch() {
     if (
       this.currentPanel === this.uiPanelGame &&
@@ -262,6 +287,27 @@ export class MainApp {
         this._uiMutedState = muted;
         this.btnMute.classList.toggle('is-muted', muted);
         this.btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      }
+    }
+
+    const improved = this.isImprovedAI();
+    if (this._uiImprovedAIState !== improved) {
+      this._uiImprovedAIState = improved;
+      if (this.btnAiMode) {
+        this.btnAiMode.classList.toggle('is-improved', improved);
+        this.btnAiMode.setAttribute('aria-pressed', improved ? 'true' : 'false');
+        const lbl = this.btnAiMode.querySelector('.ai-label');
+        if (lbl) {
+          lbl.textContent = improved ? 'AI: IMPROVED' : 'AI: CLASSIC';
+        }
+        this.btnAiMode.title = improved
+          ? 'Improved AI Active — Click or press I for Classic AI'
+          : 'Classic AI Active — Click or press I for Improved AI';
+      }
+      if (this.btnHelpAiToggle) {
+        this.btnHelpAiToggle.classList.toggle('is-improved', improved);
+        this.btnHelpAiToggle.setAttribute('aria-pressed', improved ? 'true' : 'false');
+        this.btnHelpAiToggle.textContent = improved ? 'IMPROVED AI' : 'CLASSIC AI';
       }
     }
 
@@ -460,8 +506,9 @@ export class MainApp {
       );
     }
 
-    // Restore persisted mute preference
+    // Restore persisted mute and AI mode preferences
     this.audioController.setMuted(this.saveManager.isMuted());
+    this._improvedAI = this.saveManager.isImprovedAI();
 
     // Stream audio clips in the background AFTER images finish (never block Title!)
     this.audioController.loadClips(this.sceneData.audioClips || {}, 3).catch(() => {});
@@ -650,6 +697,12 @@ export class MainApp {
 
       if (e.repeat) return;
 
+      // Global AI mode toggle (works across Title, TV, Game, and Help modal)
+      if (keyLower === 'i') {
+        this.toggleImprovedAI();
+        return;
+      }
+
       // Help modal shortcuts
       if (this._helpModalOpen) {
         if (code === 'Escape' || keyLower === '?' || keyLower === 'h') {
@@ -746,6 +799,14 @@ export class MainApp {
 
     wireButton(this.btnHelp, () => {
       this.toggleHelpModal();
+    });
+
+    wireButton(this.btnAiMode, () => {
+      this.toggleImprovedAI();
+    });
+
+    wireButton(this.btnHelpAiToggle, () => {
+      this.toggleImprovedAI();
     });
 
     wireButton(this.btnHelpClose, () => {
@@ -886,6 +947,8 @@ export class MainApp {
             : 0,
           pausedFlags: app.pauseHelper._flags,
           muted: app.audioController.isMuted(),
+          improvedAI: app.isImprovedAI(),
+          aiTelemetry: lc?.m_improvedAI?.getTelemetry() || null,
           playerCount: lc?.m_playerTeamFootballers?.length || 0,
           enemyCount: lc?.m_enemyTeamFootballers?.length || 0,
           looseBallCount: lc?.m_looseBalls?.length || 0,
@@ -983,6 +1046,67 @@ export class MainApp {
         if (lc.m_playerTeamFootballersWithBall) {
           lc.m_playerTeamFootballersWithBall.push(target);
         }
+        if (lc._prev_ball_owner && lc._prev_ball_owner !== target.bot) {
+          lc._prev_ball_owner.Msg_LostBall?.();
+        }
+        lc._prev_ball_owner = target.bot || null;
+        return true;
+      },
+
+      giveEnemyBall(idx = 0) {
+        const lc = app.levelController;
+        if (!lc || !lc.m_enemyTeamFootballers || lc.m_enemyTeamFootballers.length === 0) {
+          return false;
+        }
+        const i = Math.max(0, Math.min(lc.m_enemyTeamFootballers.length - 1, idx));
+        const target = lc.m_enemyTeamFootballers[i];
+
+        const all = [
+          ...(lc.m_playerTeamFootballers || []),
+          ...(lc.m_enemyTeamFootballers || []),
+        ];
+        for (const f of all) {
+          if (f.has_ball) f.has_ball = false;
+          if (f.m_hasBall) f.m_hasBall = false;
+          if (typeof f.SetHasBall === 'function') f.SetHasBall(false);
+        }
+        if (lc.m_playerTeamFootballersWithBall) lc.m_playerTeamFootballersWithBall.length = 0;
+        if (lc.m_enemyTeamFootballersWithBall) lc.m_enemyTeamFootballersWithBall.length = 0;
+        if (lc.m_looseBalls) lc.m_looseBalls.length = 0;
+
+        if (typeof target.SetHasBall === 'function') {
+          target.SetHasBall(true);
+        } else {
+          target.has_ball = true;
+          target.m_hasBall = true;
+        }
+        if (lc.m_enemyTeamFootballersWithBall) {
+          lc.m_enemyTeamFootballersWithBall.push(target);
+        }
+        if (lc._prev_ball_owner && lc._prev_ball_owner !== target.bot) {
+          lc._prev_ball_owner.Msg_LostBall?.();
+        }
+        if (target.bot && typeof target.bot.Msg_GotBall === 'function') {
+          target.bot.Msg_GotBall();
+        }
+        lc._prev_ball_owner = target.bot || null;
+        return true;
+      },
+
+      setImprovedAI(bool) {
+        return app.setImprovedAI(bool);
+      },
+
+      issuePlayerCommand(idx, pos) {
+        const lc = app.levelController;
+        if (!lc || !lc.m_playerTeamFootballers || !pos) return false;
+        const i = Math.max(0, Math.min(lc.m_playerTeamFootballers.length - 1, Number(idx) || 0));
+        const target = lc.m_playerTeamFootballers[i];
+        if (!target) return false;
+        const clamped = lc.point_to_within_goallines_point
+          ? lc.point_to_within_goallines_point(target.pos, pos)
+          : pos;
+        target.CommandMoveTo(clamped);
         return true;
       },
 
