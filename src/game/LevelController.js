@@ -31,7 +31,10 @@ import { AnimatedGoalPost } from './AnimatedGoalPost.js';
 import { GenericFootballer, GenericFootballerMode } from './GenericFootballer.js';
 import { InGameCommentaryManager } from './InGameCommentaryManager.js';
 import { LooseBall } from './LooseBall.js';
-import { MNMTouchControlManager } from './MNMTouchControlManager.js';
+import {
+  DOUBLE_TAP_WINDOW_MS,
+  MNMTouchControlManager,
+} from './MNMTouchControlManager.js';
 import { PathRenderer } from './PathRenderer.js';
 import { Referee, RefereeMode } from './Referee.js';
 
@@ -365,6 +368,11 @@ export class LevelController {
 
     this.main.unpause(PauseFlags.TimeOut | PauseFlags.Ai);
     this.main.uiPanelGame?.bgm_audio_set_paused_mode(false);
+    if (this.main.uiPanelGame) {
+      this.main.uiPanelGame._fadein.set_alpha(0);
+      this.main.uiPanelGame._fadein.set_target_alpha(0);
+      this.main.uiPanelGame._chats.clear_messages();
+    }
     this.main.gameCamera?.reset();
   }
 
@@ -567,6 +575,10 @@ export class LevelController {
       mouse_target_anim_speed = 2.0;
 
       let skip_updates = false;
+      if (this._control_manager._this_touch_is_double_tap) {
+        this._try_gameplay_select_footballer = null;
+      }
+
       if (
         this._control_manager._this_frame_touch_ended &&
         !this._control_manager._has_touch_activated_drag
@@ -577,8 +589,10 @@ export class LevelController {
         );
         if (clicked_footballer != null) {
           if (this.m_playerTeamFootballersWithBall.length > 0) {
-            this._try_gameplay_select_footballer = clicked_footballer;
-            this._try_gameplay_select_footballer_time = performance.now();
+            if (!this._control_manager._this_touch_is_double_tap) {
+              this._try_gameplay_select_footballer = clicked_footballer;
+              this._try_gameplay_select_footballer_time = performance.now();
+            }
           } else {
             skip_updates = true;
           }
@@ -586,11 +600,15 @@ export class LevelController {
       }
 
       if (this._try_gameplay_select_footballer != null) {
-        if (performance.now() - this._try_gameplay_select_footballer_time > 110) {
+        if (this._control_manager._this_touch_is_double_tap) {
           this._try_gameplay_select_footballer = null;
-          if (!this._control_manager._this_touch_is_double_tap) {
-            skip_updates = true;
-          }
+        } else if (
+          !this._control_manager._is_touch_down &&
+          performance.now() - this._try_gameplay_select_footballer_time >
+            DOUBLE_TAP_WINDOW_MS
+        ) {
+          this._try_gameplay_select_footballer = null;
+          skip_updates = true;
         }
       }
 
@@ -651,6 +669,8 @@ export class LevelController {
       this._keyboard_switch_timeout_selected_footballer();
 
       let force_untimeout = false;
+      let beganOnTeammate = false;
+      let handledTeammateAction = false;
       if (this._control_manager._this_frame_touch_begin) {
         const clicked_footballer = this.IsPointTouchFootballer(
           this._control_manager._last_world_touch_point,
@@ -659,6 +679,8 @@ export class LevelController {
         if (clicked_footballer != null) {
           this.m_timeoutSelectedFootballer = clicked_footballer;
           this._timeout_selected_by_key = false;
+          beganOnTeammate = true;
+          handledTeammateAction = true;
         } else if (this._timeout_selected_by_key && this.m_timeoutSelectedFootballer != null) {
           // Clicking destination on field after pressing 1-5 hotkey routes that teammate
           this.m_commentaryManager.notify_tutorial_command_issued();
@@ -668,6 +690,7 @@ export class LevelController {
           );
           this.m_timeoutSelectedFootballer.CommandMoveTo(click_pt);
           this._timeout_selected_by_key = false;
+          handledTeammateAction = true;
         } else {
           this.m_timeoutSelectedFootballer = null;
           this._timeout_selected_by_key = false;
@@ -681,19 +704,24 @@ export class LevelController {
           );
           this.m_timeoutSelectedFootballer.CommandMoveTo(click_pt);
           this._control_manager._scroll_avg_vel = { x: 0, y: 0 };
+          handledTeammateAction = true;
           if (!this._control_manager._is_touch_down) {
             this.m_timeoutSelectedFootballer = null;
           }
         } else {
           this._camera_control_pan();
-          if (
-            this._control_manager._this_frame_touch_ended &&
-            !this._control_manager._has_touch_activated_drag &&
-            !this._timeout_selected_by_key
-          ) {
-            force_untimeout = true;
-          }
         }
+      }
+
+      if (
+        this._control_manager._this_frame_touch_ended &&
+        !this._control_manager._has_touch_activated_drag &&
+        !this._timeout_selected_by_key &&
+        this.m_timeoutSelectedFootballer == null &&
+        !beganOnTeammate &&
+        !handledTeammateAction
+      ) {
+        force_untimeout = true;
       }
 
       if (

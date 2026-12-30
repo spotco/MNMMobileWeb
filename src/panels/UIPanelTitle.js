@@ -53,6 +53,7 @@ export class UIPanelTitle {
 
     this._isTouchDown = false;
     this._last_is_touch = false;
+    this._tapReleased = false;
     this._keyStartPressed = false;
   }
 
@@ -79,12 +80,14 @@ export class UIPanelTitle {
     this._anim_t = 0;
     this._isTouchDown = false;
     this._last_is_touch = false;
+    this._tapReleased = false;
     this._keyStartPressed = false;
   }
 
   onExit() {
     this._isTouchDown = false;
     this._last_is_touch = false;
+    this._tapReleased = false;
     this._keyStartPressed = false;
   }
 
@@ -104,6 +107,7 @@ export class UIPanelTitle {
     this._anim_t = Math.PI * 0.5;
     this._isTouchDown = false;
     this._last_is_touch = false;
+    this._tapReleased = false;
     this._keyStartPressed = false;
 
     if (this._intro_bgm_handle) {
@@ -121,6 +125,9 @@ export class UIPanelTitle {
   }
 
   onTouchEnd() {
+    if (this._isTouchDown && this._current_state === TitleState.Loop) {
+      this._tapReleased = true;
+    }
     this._isTouchDown = false;
   }
 
@@ -204,7 +211,12 @@ export class UIPanelTitle {
       case TitleState.Loop: {
         this._anim_t += 0.05;
         this._alphas.clickAnywhere = (Math.sin(this._anim_t) + 1) * 0.5;
-        if ((this._last_is_touch && !this._isTouchDown) || this._keyStartPressed) {
+        if (
+          (this._last_is_touch && !this._isTouchDown) ||
+          this._tapReleased ||
+          this._keyStartPressed
+        ) {
+          this._tapReleased = false;
           this._keyStartPressed = false;
           this._current_state = TitleState.FadeOutToTV;
           this._anim_t = 0;

@@ -17,7 +17,14 @@ export const UIPanelTVMode = Object.freeze({
   ZoomExit: 'ZoomExit',
 });
 
-const DOUBLE_TAP_WINDOW_MS = 350;
+const DOUBLE_TAP_WINDOW_MS = 500;
+const DOUBLE_TAP_GAP_MS = 450;
+const SKIP_ZONE = Object.freeze({
+  minX: 680,
+  maxX: 1000,
+  minY: 0,
+  maxY: 115,
+});
 
 export class UIPanelTV {
   constructor(main) {
@@ -48,7 +55,11 @@ export class UIPanelTV {
     this._current_mode = UIPanelTVMode.Idle;
     this._anim_t = 0;
 
-    this._lastTouchedMs = 0;
+    this._lastTapEndTime = 0;
+    this._tapStartPos = null;
+    this._lastTouchPos = null;
+    this._beganOnSkipButton = false;
+    this._secondTapStartedInWindow = false;
     this._double_tap_activated = false;
     this._time_until_next_talk_sound = 0;
 
@@ -85,7 +96,11 @@ export class UIPanelTV {
     this._current_mode = UIPanelTVMode.Idle;
     this._anim_t = 0;
     this._double_tap_activated = false;
-    this._lastTouchedMs = 0;
+    this._lastTapEndTime = 0;
+    this._tapStartPos = null;
+    this._lastTouchPos = null;
+    this._beganOnSkipButton = false;
+    this._secondTapStartedInWindow = false;
     this._time_until_next_talk_sound = 0;
 
     this._camPos = [this._zoomStart[0], this._zoomStart[1], this._zoomStart[2]];
@@ -209,22 +224,64 @@ export class UIPanelTV {
 
   onExit() {
     this._double_tap_activated = false;
+    this._beganOnSkipButton = false;
+    this._secondTapStartedInWindow = false;
+    this._tapStartPos = null;
+    this._lastTouchPos = null;
     if (this._skele_talk_left) this._skele_talk_left.set_enabled(false);
     if (this._skele_talk_right) this._skele_talk_right.set_enabled(false);
   }
 
-  onTouchBegin(_spos) {}
-  onTouchHold(_spos) {}
+  _isInSkipZone(spos) {
+    return Boolean(
+      spos &&
+        spos.x >= SKIP_ZONE.minX &&
+        spos.x <= SKIP_ZONE.maxX &&
+        spos.y >= SKIP_ZONE.minY &&
+        spos.y <= SKIP_ZONE.maxY
+    );
+  }
+
+  onTouchBegin(spos) {
+    if (this._current_mode !== UIPanelTVMode.Idle) return;
+    const now = performance.now();
+    this._tapStartPos = spos ? { x: spos.x, y: spos.y } : null;
+    this._lastTouchPos = this._tapStartPos;
+    this._beganOnSkipButton = this._isInSkipZone(spos);
+    this._secondTapStartedInWindow =
+      this._lastTapEndTime > 0 && now - this._lastTapEndTime <= DOUBLE_TAP_GAP_MS;
+  }
+
+  onTouchHold(spos) {
+    if (spos) {
+      this._lastTouchPos = { x: spos.x, y: spos.y };
+    }
+  }
 
   onTouchEnd() {
     if (this._current_mode !== UIPanelTVMode.Idle) return;
     const now = performance.now();
-    if (now - this._lastTouchedMs < DOUBLE_TAP_WINDOW_MS) {
+
+    if (this._beganOnSkipButton && this._isInSkipZone(this._lastTouchPos)) {
+      this._double_tap_activated = true;
+      this._beganOnSkipButton = false;
+      this._secondTapStartedInWindow = false;
+      this._lastTapEndTime = now;
+      return;
+    }
+
+    if (
+      this._secondTapStartedInWindow ||
+      (this._lastTapEndTime > 0 && now - this._lastTapEndTime <= DOUBLE_TAP_WINDOW_MS)
+    ) {
       this._double_tap_activated = true;
     } else if (!this._chats._text_scroll.finished()) {
       this._chats._text_scroll.finish();
     }
-    this._lastTouchedMs = now;
+
+    this._beganOnSkipButton = false;
+    this._secondTapStartedInWindow = false;
+    this._lastTapEndTime = now;
   }
 
   onKeyDown(key) {
@@ -407,17 +464,28 @@ export class UIPanelTV {
   }
 
   renderHud(hud) {
-    // Top-right skip hint
-    hud.drawOutlinedText('(DOUBLE TAP OR SPACE TO SKIP)', hud.width - 20, 26, {
+    // Top-right tappable skip button / hint
+    const isTouch = Boolean(this.main.isTouchInput);
+    const skipW = 300;
+    const skipH = 42;
+    const skipX = hud.width - skipW - 14;
+    const skipY = 12;
+    const skipLabel = isTouch
+      ? 'SKIP >>  (TAP HERE / DOUBLE TAP)'
+      : 'SKIP >>  (CLICK / SPACE TO SKIP)';
+
+    hud.drawRoundRect(skipX, skipY, skipW, skipH, 10, 'rgba(10, 14, 28, 0.78)', 1);
+    hud.drawOutlinedText(skipLabel, skipX + skipW * 0.5, skipY + skipH * 0.5 + 1, {
       font: 'CreakyFrank',
       size: 20,
       color: '#ffffff',
       shadowColor: 'rgba(0,0,0,0.85)',
       shadowOffsetX: 2,
       shadowOffsetY: 2,
-      align: 'right',
+      align: 'center',
       baseline: 'middle',
-      alpha: 0.9,
+      maxWidth: skipW - 20,
+      alpha: 0.95,
     });
 
     // Bottom dialogue banner

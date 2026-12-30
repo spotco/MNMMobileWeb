@@ -74,14 +74,14 @@ export class UiPanelGame {
     this._fadein = new CameraFade(1.0, [0, 0, 0]);
 
     // PauseIcon from GamePanel.prefab: anchor (1,1), pos (-58, -62), size (93, 93)
+    // Generous 120x120 top-right hit zone ensures >= 44x44 CSS px even in portrait mobile
     this._pauseCenter = { x: CANVAS_WIDTH - 58, y: 62 };
     this._pauseSize = 93;
-    const halfPause = this._pauseSize * 0.5;
     this._pause_button = new SPTouchButton({
-      minX: this._pauseCenter.x - halfPause,
-      maxX: this._pauseCenter.x + halfPause,
-      minY: this._pauseCenter.y - halfPause,
-      maxY: this._pauseCenter.y + halfPause,
+      minX: CANVAS_WIDTH - 120,
+      maxX: CANVAS_WIDTH,
+      minY: 0,
+      maxY: 120,
     });
 
     this._pauseIconAlpha = 0;
@@ -206,7 +206,7 @@ export class UiPanelGame {
     const isTimeout =
       this.main.levelController &&
       this.main.levelController.m_currentMode === LevelControllerMode.Timeout;
-    this._tar_pause_icon_alpha = isTimeout ? 0.75 : 0.2;
+    this._tar_pause_icon_alpha = isTimeout ? 0.85 : 0.55;
     this._pauseIconAlpha = drpt(
       this._pauseIconAlpha,
       this._tar_pause_icon_alpha,
@@ -432,23 +432,28 @@ export class UiPanelGame {
 
     // 7. Tactical Timeout Banner
     if (isTimeout) {
-      hud.drawRoundRect(205, 14, 590, 34, 8, 'rgba(12, 16, 30, 0.78)', 1);
-      hud.drawOutlinedText(
-        'TIMEOUT  •  DRAG TEAMMATES TO ROUTE  •  CLICK FIELD / SPACE TO RESUME',
-        500,
-        31,
-        {
-          font: 'Gadugi',
-          size: 14,
-          weight: 'bold',
-          color: '#ffd525',
-          shadowColor: '#000000',
-          shadowOffsetX: 1,
-          shadowOffsetY: 1,
-          align: 'center',
-          baseline: 'middle',
-        }
-      );
+      const isTouch = Boolean(this.main.isTouchInput);
+      const bannerW = 670;
+      const bannerH = 42;
+      const bannerX = (CANVAS_WIDTH - bannerW) * 0.5;
+      const bannerY = 14;
+      const bannerText = isTouch
+        ? 'TIMEOUT • DRAG TEAMMATES • TAP FIELD TO RESUME'
+        : 'TIMEOUT • DRAG TEAMMATES TO ROUTE • CLICK FIELD / SPACE TO RESUME';
+
+      hud.drawRoundRect(bannerX, bannerY, bannerW, bannerH, 10, 'rgba(10, 14, 28, 0.88)', 1);
+      hud.drawOutlinedText(bannerText, CANVAS_WIDTH * 0.5, bannerY + bannerH * 0.5 + 1, {
+        font: 'Gadugi',
+        size: isTouch ? 22 : 19,
+        weight: 'bold',
+        color: '#ffd525',
+        shadowColor: '#000000',
+        shadowOffsetX: 2,
+        shadowOffsetY: 2,
+        align: 'center',
+        baseline: 'middle',
+        maxWidth: bannerW - 28,
+      });
     }
 
     // 8. In-game Commentary Box + Talking Skeleton Head (ChatManager2)

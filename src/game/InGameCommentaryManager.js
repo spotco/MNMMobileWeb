@@ -134,7 +134,7 @@ export class InGameCommentaryManager {
             ui._chats.push_message('Tap a teammate to plan their tactics!', 1);
           } else {
             ui._chats.push_message(
-              'Click and drag teammates in timeout to give commands!',
+              'Tap and drag teammates in timeout to give commands!',
               1
             );
           }

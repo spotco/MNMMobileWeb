@@ -73,6 +73,17 @@ export class MainApp {
     this.stage = document.getElementById('stage');
     this.glCanvas = document.getElementById('gl-canvas');
     this.hudCanvas = document.getElementById('hud-canvas');
+    this.btnMute = document.getElementById('btn-mute');
+    this.btnRestart = document.getElementById('btn-restart');
+
+    this.isTouchInput = Boolean(
+      (typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(pointer: coarse)').matches) ||
+        (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+    );
+    this._uiMutedState = null;
+    this._uiRestartVisible = null;
 
     this.assetLoader = new AssetLoader();
     this.renderer = new Renderer3D(this.glCanvas, this.assetLoader);
@@ -146,10 +157,53 @@ export class MainApp {
     this.currentPanelId = panelId;
     this.currentPanel = nextPanel;
     this.currentPanel.onEnter();
+    this._syncUiControls();
   }
 
   ChangeCurrentPanel(panelId) {
     this.changeCurrentPanel(panelId);
+  }
+
+  toggleMute() {
+    const nextMuted = this.audioController.toggleMuted();
+    this.saveManager.setMuted(nextMuted);
+    this._syncUiControls();
+    return nextMuted;
+  }
+
+  restartCurrentMatch() {
+    if (
+      this.currentPanel === this.uiPanelGame &&
+      this.levelController &&
+      this.levelController.m_currentMode !== LevelControllerMode.GoalZoomOut
+    ) {
+      this.levelController.StartLevel(StartMode.Sequence);
+      this._syncUiControls();
+      return true;
+    }
+    return false;
+  }
+
+  _syncUiControls() {
+    if (this.btnMute) {
+      const muted = this.audioController.isMuted();
+      if (this._uiMutedState !== muted) {
+        this._uiMutedState = muted;
+        this.btnMute.classList.toggle('is-muted', muted);
+        this.btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+      }
+    }
+    if (this.btnRestart) {
+      const showRestart = Boolean(
+        this.currentPanel === this.uiPanelGame &&
+          this.levelController &&
+          this.levelController.m_currentMode !== LevelControllerMode.GoalZoomOut
+      );
+      if (this._uiRestartVisible !== showRestart) {
+        this._uiRestartVisible = showRestart;
+        this.btnRestart.hidden = !showRestart;
+      }
+    }
   }
 
   _renderLoadingScreen(done, total) {
@@ -259,6 +313,8 @@ export class MainApp {
     this.changeCurrentPanel(PanelIds.Title);
 
     this._bindInputs();
+    this._bindUiControlButtons();
+    this._syncUiControls();
     this._installDebugHandle();
     this._startLoop();
   }
@@ -286,6 +342,7 @@ export class MainApp {
       if (performance.now() < this._ignoreMouseUntil) return;
       if (e.button !== 0 && e.button !== 2) return;
       e.preventDefault();
+      this.isTouchInput = false;
       this.audioController.unlock();
 
       const pos = this._clientToStage(e.clientX, e.clientY);
@@ -325,6 +382,7 @@ export class MainApp {
       'touchstart',
       (e) => {
         e.preventDefault();
+        this.isTouchInput = true;
         this._ignoreMouseUntil = performance.now() + 500;
         this.audioController.unlock();
 
@@ -412,9 +470,7 @@ export class MainApp {
 
       // Global mute toggle
       if (keyLower === 'm') {
-        const nextMuted = !this.audioController.isMuted();
-        this.audioController.setMuted(nextMuted);
-        this.saveManager.setMuted(nextMuted);
+        this.toggleMute();
         return;
       }
 
@@ -424,7 +480,7 @@ export class MainApp {
           return;
         }
         if (keyLower === 'r') {
-          this.levelController.StartLevel(StartMode.Sequence);
+          this.restartCurrentMatch();
           return;
         }
       } else if (this.currentPanel && this.currentPanel.onKeyDown) {
@@ -452,6 +508,48 @@ export class MainApp {
           this.currentPanel.onTouchEnd();
         }
       }
+    });
+  }
+
+  _bindUiControlButtons() {
+    const wireButton = (btn, onAction) => {
+      if (!btn) return;
+      const stopAndUnlock = (e) => {
+        e.stopPropagation();
+        if (e.type === 'touchstart') {
+          this.isTouchInput = true;
+          this._ignoreMouseUntil = performance.now() + 500;
+        }
+        this.audioController.unlock();
+      };
+      btn.addEventListener('touchstart', stopAndUnlock, { passive: true });
+      btn.addEventListener('touchend', (e) => {
+        e.stopPropagation();
+        this._ignoreMouseUntil = performance.now() + 500;
+      }, { passive: true });
+      btn.addEventListener('pointerdown', stopAndUnlock);
+      btn.addEventListener('mousedown', stopAndUnlock);
+      btn.addEventListener('mouseup', (e) => {
+        if (!this.inputState.isPointerDown) {
+          e.stopPropagation();
+        }
+      });
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.audioController.unlock();
+        onAction();
+        if (e.detail > 0) {
+          btn.blur();
+        }
+      });
+    };
+
+    wireButton(this.btnMute, () => {
+      this.toggleMute();
+    });
+
+    wireButton(this.btnRestart, () => {
+      this.restartCurrentMatch();
     });
   }
 
@@ -487,6 +585,7 @@ export class MainApp {
     if (this.currentPanel && this.currentPanel.fixedUpdate) {
       this.currentPanel.fixedUpdate();
     }
+    this._syncUiControls();
     this.inputState.justPressedKeys.clear();
   }
 

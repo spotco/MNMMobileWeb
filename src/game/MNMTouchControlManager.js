@@ -7,7 +7,7 @@
 
 import { CurveAnimUtil, SPUtil, Util } from '../Util.js';
 
-const DOUBLE_TAP_WINDOW_MS = 300; // 0.30s comfortable for desktop + mobile
+export const DOUBLE_TAP_WINDOW_MS = 300; // 0.30s comfortable for desktop + mobile
 
 export class MNMTouchControlManager {
   constructor(main) {

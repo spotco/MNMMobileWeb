@@ -375,6 +375,11 @@ export class AudioController {
     return this._muted;
   }
 
+  toggleMuted() {
+    this.setMuted(!this._muted);
+    return this._muted;
+  }
+
   _createEmptyHandle(clipId) {
     return {
       clipId,
