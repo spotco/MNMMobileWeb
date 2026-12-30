@@ -422,8 +422,35 @@ export class LevelController {
     this._control_manager.notify_pause_button_toggled();
   }
 
+  hasPlayerBall() {
+    return this.m_playerTeamFootballersWithBall.length > 0;
+  }
+
+  isThrowAimArmed() {
+    return Boolean(this._control_manager?.isThrowAimArmed());
+  }
+
+  isPlayerChargingThrow() {
+    return (
+      this.m_playerTeamFootballersWithBall.length > 0 &&
+      Boolean(this.m_playerTeamFootballersWithBall[0]?._ball_charging)
+    );
+  }
+
+  toggleThrowAimArmed() {
+    if (
+      this.m_currentMode !== LevelControllerMode.GamePlay ||
+      this.m_playerTeamFootballersWithBall.length === 0
+    ) {
+      this._control_manager.setThrowAimArmed(false);
+      return false;
+    }
+    return this._control_manager.toggleThrowAimArmed();
+  }
+
   enterTimeout() {
     if (this.m_currentMode !== LevelControllerMode.GamePlay) return;
+    this._control_manager.setThrowAimArmed(false);
     for (let i = 0; i < this.m_playerTeamFootballers.length; i++) {
       this.m_playerTeamFootballers[i].timeout_start();
     }
@@ -533,14 +560,20 @@ export class LevelController {
         this._time_remaining_ms - FIXED_DT * 1000
       );
       if (this._time_remaining_ms <= 0) {
+        this._control_manager.setThrowAimArmed(false);
         this.m_currentMode = LevelControllerMode.GoalZoomOut;
         this.main._current_repeat_reason = RepeatReason.Timeout;
+        this.main.uiPanelGame?._chats.clear_messages();
         this.main.uiPanelGame?.show_popup_message(2);
         this._goalzoomoutfocuspos = this.main.gameCamera
           ? this.main.gameCamera.GetCurrentPosition()
           : { x: 0, y: -300, z: 0 };
         this._control_manager.i_update();
         return;
+      }
+
+      if (this.m_playerTeamFootballersWithBall.length === 0) {
+        this._control_manager.setThrowAimArmed(false);
       }
 
       this.m_particles.i_update(this);
@@ -605,7 +638,7 @@ export class LevelController {
         } else if (
           !this._control_manager._is_touch_down &&
           performance.now() - this._try_gameplay_select_footballer_time >
-            DOUBLE_TAP_WINDOW_MS
+            this._control_manager.getDoubleTapWindowMs()
         ) {
           this._try_gameplay_select_footballer = null;
           skip_updates = true;
@@ -1144,6 +1177,7 @@ export class LevelController {
   }
 
   _enemy_goal_score(tar) {
+    this._control_manager.setThrowAimArmed(false);
     this.main.saveManager?.recordGoal(true);
     if (this.main._current_level === GameLevel.Level1) {
       this.main._current_level = GameLevel.Level2;
@@ -1159,16 +1193,19 @@ export class LevelController {
 
     this.m_currentMode = LevelControllerMode.GoalZoomOut;
     this.main._current_repeat_reason = RepeatReason.None;
+    this.main.uiPanelGame?._chats.clear_messages();
     this.main.uiPanelGame?.show_popup_message(1);
     this._goalzoomoutfocuspos = { x: tar.x, y: tar.y, z: tar.z || 0 };
   }
 
   _player_goal_score(tar) {
+    this._control_manager.setThrowAimArmed(false);
     this.main.saveManager?.recordGoal(false);
     this._enemy_team_score++;
 
     this.m_currentMode = LevelControllerMode.GoalZoomOut;
     this.main._current_repeat_reason = RepeatReason.ScoredOn;
+    this.main.uiPanelGame?._chats.clear_messages();
     this.main.uiPanelGame?.show_popup_message(1);
     this._goalzoomoutfocuspos = { x: tar.x, y: tar.y, z: tar.z || 0 };
   }

@@ -162,29 +162,15 @@ export class Renderer3D {
       throw new Error('WebGL1 context could not be initialized.');
     }
     this.gl = gl;
-
-    this._program = createProgram(gl, VERT_SRC, FRAG_SRC);
-    this._aPos = gl.getAttribLocation(this._program, 'a_pos');
-    this._aUv = gl.getAttribLocation(this._program, 'a_uv');
-    this._uMvp = gl.getUniformLocation(this._program, 'u_mvp');
-    this._uColor = gl.getUniformLocation(this._program, 'u_color');
-    this._uTex = gl.getUniformLocation(this._program, 'u_tex');
-
-    // Unit quad centered at origin (0,0), bottom-left (-0.5,-0.5) uv(0,0) -> top-right (0.5,0.5) uv(1,1)
-    const quadVerts = new Float32Array([
-      -0.5, -0.5, 0.0, 0.0,
-       0.5, -0.5, 1.0, 0.0,
-      -0.5,  0.5, 0.0, 1.0,
-       0.5,  0.5, 1.0, 1.0,
-    ]);
-    this._quadBuffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, this._quadBuffer);
-    gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+    this._contextLost = false;
+    this._rtFailed = false;
 
     this._textureCache = new Map();
-    this._whiteTexture = this._createWhiteTexture();
     this._renderTargets = new Map();
     this._activeRT = null;
+
+    this._initGLResources();
+    this._bindContextEvents();
 
     this._targetWidth = this.width;
     this._targetHeight = this.height;
@@ -209,11 +195,71 @@ export class Renderer3D {
     this._queue = [];
     this._seq = 0;
 
+    this._rebuildCameraMatrices();
+  }
+
+  _initGLResources() {
+    const gl = this.gl;
+    this._program = createProgram(gl, VERT_SRC, FRAG_SRC);
+    this._aPos = gl.getAttribLocation(this._program, 'a_pos');
+    this._aUv = gl.getAttribLocation(this._program, 'a_uv');
+    this._uMvp = gl.getUniformLocation(this._program, 'u_mvp');
+    this._uColor = gl.getUniformLocation(this._program, 'u_color');
+    this._uTex = gl.getUniformLocation(this._program, 'u_tex');
+
+    // Unit quad centered at origin (0,0), bottom-left (-0.5,-0.5) uv(0,0) -> top-right (0.5,0.5) uv(1,1)
+    const quadVerts = new Float32Array([
+      -0.5, -0.5, 0.0, 0.0,
+       0.5, -0.5, 1.0, 0.0,
+      -0.5,  0.5, 0.0, 1.0,
+       0.5,  0.5, 1.0, 1.0,
+    ]);
+    this._quadBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, this._quadBuffer);
+    gl.bufferData(gl.ARRAY_BUFFER, quadVerts, gl.STATIC_DRAW);
+
+    this._whiteTexture = this._createWhiteTexture();
+
     gl.disable(gl.CULL_FACE);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  }
 
-    this._rebuildCameraMatrices();
+  _bindContextEvents() {
+    if (!this.canvas) return;
+    this.canvas.addEventListener(
+      'webglcontextlost',
+      (e) => {
+        e.preventDefault();
+        this._contextLost = true;
+        this._activeRT = null;
+        this._rtFailed = false;
+        this._textureCache.clear();
+        this._renderTargets.clear();
+        this._queue.length = 0;
+        this._seq = 0;
+      },
+      false
+    );
+
+    this.canvas.addEventListener(
+      'webglcontextrestored',
+      () => {
+        this._textureCache.clear();
+        this._renderTargets.clear();
+        this._activeRT = null;
+        this._rtFailed = false;
+        this._queue.length = 0;
+        this._seq = 0;
+        try {
+          this._initGLResources();
+          this._contextLost = false;
+        } catch (err) {
+          console.error('Failed to restore WebGL context:', err);
+        }
+      },
+      false
+    );
   }
 
   _createWhiteTexture() {
@@ -389,8 +435,10 @@ export class Renderer3D {
   }
 
   beginFrame(clearColor = [0, 0, 0, 1]) {
+    if (this._contextLost || this.gl.isContextLost()) return;
     const gl = this.gl;
     this._activeRT = null;
+    this._rtFailed = false;
     this._targetWidth = this.width;
     this._targetHeight = this.height;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -402,6 +450,10 @@ export class Renderer3D {
   }
 
   beginRenderToTexture(width = 512, height = 256, clearColor = [0, 0, 0, 1]) {
+    if (this._contextLost || this.gl.isContextLost()) {
+      this._rtFailed = true;
+      return false;
+    }
     const gl = this.gl;
     const key = `${width}x${height}`;
     let rt = this._renderTargets.get(key);
@@ -423,27 +475,68 @@ export class Renderer3D {
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, width, height);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depthRb);
 
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if (status !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteRenderbuffer(depthRb);
+        gl.deleteFramebuffer(fbo);
+        gl.deleteTexture(tex);
+        this._activeRT = null;
+        this._rtFailed = true;
+        this._queue.length = 0;
+        this._seq = 0;
+        return false;
+      }
+
       rt = { fbo, tex, depthRb, width, height };
       this._renderTargets.set(key, rt);
+    } else {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
+      if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        this._activeRT = null;
+        this._rtFailed = true;
+        this._queue.length = 0;
+        this._seq = 0;
+        return false;
+      }
     }
 
     this._activeRT = rt;
+    this._rtFailed = false;
     this._targetWidth = width;
     this._targetHeight = height;
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.fbo);
     gl.viewport(0, 0, width, height);
     gl.clearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3] ?? 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     this._queue.length = 0;
     this._seq = 0;
+    return true;
   }
 
   endRenderToTexture() {
+    if (this._contextLost || this.gl.isContextLost()) {
+      this._activeRT = null;
+      this._rtFailed = false;
+      this._queue.length = 0;
+      return null;
+    }
+    if (this._rtFailed || !this._activeRT) {
+      this._rtFailed = false;
+      this._activeRT = null;
+      this._queue.length = 0;
+      this._targetWidth = this.width;
+      this._targetHeight = this.height;
+      this.gl.bindFramebuffer(this.gl.FRAMEBUFFER, null);
+      this.gl.viewport(0, 0, this.width, this.height);
+      return null;
+    }
     this.flush();
     const gl = this.gl;
     const tex = this._activeRT ? this._activeRT.tex : null;
     this._activeRT = null;
+    this._rtFailed = false;
     this._targetWidth = this.width;
     this._targetHeight = this.height;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -452,7 +545,7 @@ export class Renderer3D {
   }
 
   drawSprite(cmd) {
-    if (!cmd) return;
+    if (!cmd || this._contextLost || this._rtFailed) return;
     const color = cmd.color || [1, 1, 1, 1];
     const alpha = color[3] !== undefined ? color[3] : 1;
     if (alpha <= 0.002) return;
@@ -514,6 +607,10 @@ export class Renderer3D {
   flush() {
     const count = this._queue.length;
     if (count === 0) return;
+    if (this._contextLost || this._rtFailed || this.gl.isContextLost()) {
+      this._queue.length = 0;
+      return;
+    }
 
     const queue = this._queue;
     queue.sort((a, b) => {

@@ -7,7 +7,8 @@
 
 import { CurveAnimUtil, SPUtil, Util } from '../Util.js';
 
-export const DOUBLE_TAP_WINDOW_MS = 300; // 0.30s comfortable for desktop + mobile
+export const DOUBLE_TAP_WINDOW_MS = 300; // 0.30s comfortable for desktop
+export const TOUCH_DOUBLE_TAP_WINDOW_MS = 380; // 0.38s forgiving window on touch devices
 
 export class MNMTouchControlManager {
   constructor(main) {
@@ -26,6 +27,8 @@ export class MNMTouchControlManager {
     this._has_activated_tap = false;
     this._touch_hold_ct = 0;
     this._this_touch_is_double_tap = false;
+    this._this_touch_was_armed_throw = false;
+    this._throw_aim_armed = false;
     this._last_touch_end_time = 0;
 
     this._this_frame_touch_begin = false;
@@ -45,6 +48,8 @@ export class MNMTouchControlManager {
     this._has_activated_tap = false;
     this._touch_hold_ct = 0;
     this._this_touch_is_double_tap = false;
+    this._this_touch_was_armed_throw = false;
+    this._throw_aim_armed = false;
     this._last_touch_end_time = 0;
     this._this_frame_touch_begin = false;
     this._this_frame_touch_ended = false;
@@ -56,6 +61,23 @@ export class MNMTouchControlManager {
       return this.main.renderer.screenToWorldPlaneZ(spos.x, spos.y, 0);
     }
     return { x: 0, y: 0, z: 0 };
+  }
+
+  getDoubleTapWindowMs() {
+    return this.main?.isTouchInput ? TOUCH_DOUBLE_TAP_WINDOW_MS : DOUBLE_TAP_WINDOW_MS;
+  }
+
+  setThrowAimArmed(val) {
+    this._throw_aim_armed = Boolean(val);
+  }
+
+  toggleThrowAimArmed() {
+    this._throw_aim_armed = !this._throw_aim_armed;
+    return this._throw_aim_armed;
+  }
+
+  isThrowAimArmed() {
+    return this._throw_aim_armed;
   }
 
   TouchBeginWithScreenPosition(spos, isRightOrShift = false) {
@@ -79,8 +101,12 @@ export class MNMTouchControlManager {
       Boolean(this.main.inputState?.rightButtonDown) ||
       Boolean(keysDown && (keysDown.has('ShiftLeft') || keysDown.has('ShiftRight')));
 
+    const doubleTapWindow = this.getDoubleTapWindowMs();
+    this._this_touch_was_armed_throw = this._throw_aim_armed;
     this._this_touch_is_double_tap =
-      shiftHeld || (now - this._last_touch_end_time) < DOUBLE_TAP_WINDOW_MS;
+      shiftHeld ||
+      this._throw_aim_armed ||
+      (now - this._last_touch_end_time) < doubleTapWindow;
   }
 
   TouchHoldWithScreenPosition(spos) {

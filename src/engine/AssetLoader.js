@@ -40,7 +40,7 @@ export class AssetLoader {
     return out;
   }
 
-  loadImage(path) {
+  loadImage(path, maxRetries = 2) {
     if (!path) return Promise.resolve(null);
     if (this._images.has(path)) {
       return Promise.resolve(this._images.get(path));
@@ -49,20 +49,36 @@ export class AssetLoader {
       return this._pending.get(path);
     }
 
+    const retryDelays = [250, 600];
+    const encodedBase = encodeURI(path);
+
     const promise = new Promise((resolve) => {
-      const img = new Image();
-      img.decoding = 'async';
-      img.onload = () => {
-        this._images.set(path, img);
-        this._pending.delete(path);
-        resolve(img);
+      let attempt = 0;
+
+      const tryLoad = () => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          this._failed.delete(path);
+          this._images.set(path, img);
+          this._pending.delete(path);
+          resolve(img);
+        };
+        img.onerror = () => {
+          if (attempt < maxRetries) {
+            const delay = retryDelays[attempt] ?? 600;
+            attempt += 1;
+            setTimeout(tryLoad, delay);
+          } else {
+            this._failed.add(path);
+            this._pending.delete(path);
+            resolve(null);
+          }
+        };
+        img.src = attempt === 0 ? encodedBase : `${encodedBase}?retry=${attempt}`;
       };
-      img.onerror = () => {
-        this._failed.add(path);
-        this._pending.delete(path);
-        resolve(null);
-      };
-      img.src = encodeURI(path);
+
+      tryLoad();
     });
 
     this._pending.set(path, promise);

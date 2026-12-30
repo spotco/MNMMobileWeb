@@ -38,15 +38,12 @@ const EXTRA_PRELOAD_IMAGES = [
   'img/Data/Release/_0010_Player-Goal-Top.png',
   'img/Data/Release/_0010_Player-Goal-Top_2.png',
   'img/Data/Release/_0011_Player-Goal-bottom.png',
-  'img/Data/Release/referee.png',
   'img/Sprites/_Character/Refarm.png',
   'img/Sprites/_Character/Refbody.png',
   'img/Sprites/_Character/ball.png',
   'img/Sprites/_FX/Ball trail.png',
   'img/Sprites/_FX/blood_img.png',
-  'img/Sprites/_FX/Circle.png',
   'img/Sprites/_FX/Confetti/Confetti1.png',
-  'img/Sprites/_FX/part_explosion.png',
   'img/Sprites/_FX/Ref notice.png',
   'img/Sprites/_UI/GAME-ON!.png',
   'img/Sprites/_UI/GOAL!.png',
@@ -74,7 +71,16 @@ export class MainApp {
     this.glCanvas = document.getElementById('gl-canvas');
     this.hudCanvas = document.getElementById('hud-canvas');
     this.btnMute = document.getElementById('btn-mute');
+    this.btnHelp = document.getElementById('btn-help');
     this.btnRestart = document.getElementById('btn-restart');
+    this.btnTvSkip = document.getElementById('btn-tv-skip');
+    this.mobileStatusBar = document.getElementById('mobile-status-bar');
+    this.mobileStatusText = document.getElementById('mobile-status-text');
+    this.btnMobilePass = document.getElementById('btn-mobile-pass');
+    this.btnMobileTimeout = document.getElementById('btn-mobile-timeout');
+    this.helpModal = document.getElementById('help-modal');
+    this.btnHelpClose = document.getElementById('btn-help-close');
+    this.btnHelpPlay = document.getElementById('btn-help-play');
 
     this.isTouchInput = Boolean(
       (typeof window !== 'undefined' &&
@@ -82,8 +88,15 @@ export class MainApp {
         window.matchMedia('(pointer: coarse)').matches) ||
         (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
     );
+    this._helpModalOpen = false;
     this._uiMutedState = null;
     this._uiRestartVisible = null;
+    this._uiTvSkipVisible = null;
+    this._uiStatusText = '';
+    this._uiStatusTone = '';
+    this._uiPassStateKey = '';
+    this._uiTimeoutStateKey = '';
+    this._syncTouchClass();
 
     this.assetLoader = new AssetLoader();
     this.renderer = new Renderer3D(this.glCanvas, this.assetLoader);
@@ -146,6 +159,59 @@ export class MainApp {
     this.pauseHelper.unpause(flag);
   }
 
+  _syncTouchClass() {
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.classList.toggle('is-touch', Boolean(this.isTouchInput));
+    }
+  }
+
+  openHelpModal() {
+    if (this._helpModalOpen) return;
+    this._helpModalOpen = true;
+    if (this.helpModal) {
+      this.helpModal.hidden = false;
+    }
+    if (this.btnHelp) {
+      this.btnHelp.classList.add('is-active');
+      this.btnHelp.setAttribute('aria-pressed', 'true');
+    }
+    if (this.inputState.isPointerDown) {
+      this.inputState.isPointerDown = false;
+      this.inputState.isRightOrShift = false;
+      this._activeTouchId = null;
+      if (this.currentPanel && this.currentPanel.onTouchEnd) {
+        this.currentPanel.onTouchEnd();
+      }
+    }
+    this.audioController.setPausedLowpass(true);
+  }
+
+  closeHelpModal() {
+    if (!this._helpModalOpen) return;
+    this._helpModalOpen = false;
+    if (this.helpModal) {
+      this.helpModal.hidden = true;
+    }
+    if (this.btnHelp) {
+      this.btnHelp.classList.remove('is-active');
+      this.btnHelp.setAttribute('aria-pressed', 'false');
+    }
+    const keepLowpass = Boolean(
+      this.currentPanelId === PanelIds.Game &&
+        this.levelController &&
+        this.levelController.m_currentMode === LevelControllerMode.Timeout
+    );
+    this.audioController.setPausedLowpass(keepLowpass);
+  }
+
+  toggleHelpModal() {
+    if (this._helpModalOpen) {
+      this.closeHelpModal();
+    } else {
+      this.openHelpModal();
+    }
+  }
+
   changeCurrentPanel(panelId) {
     const nextPanel = this.panels[panelId];
     if (!nextPanel) return;
@@ -156,6 +222,9 @@ export class MainApp {
 
     this.currentPanelId = panelId;
     this.currentPanel = nextPanel;
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.dataset.panel = panelId || '';
+    }
     this.currentPanel.onEnter();
     this._syncUiControls();
   }
@@ -185,6 +254,8 @@ export class MainApp {
   }
 
   _syncUiControls() {
+    this._syncTouchClass();
+
     if (this.btnMute) {
       const muted = this.audioController.isMuted();
       if (this._uiMutedState !== muted) {
@@ -193,15 +264,107 @@ export class MainApp {
         this.btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
       }
     }
+
+    const lc = this.levelController;
+    const inGame = Boolean(this.currentPanel === this.uiPanelGame && lc);
+    const mode = inGame ? lc.m_currentMode : '';
+
+    if (typeof document !== 'undefined' && document.body && document.body.dataset.mode !== mode) {
+      document.body.dataset.mode = mode;
+    }
+
     if (this.btnRestart) {
-      const showRestart = Boolean(
-        this.currentPanel === this.uiPanelGame &&
-          this.levelController &&
-          this.levelController.m_currentMode !== LevelControllerMode.GoalZoomOut
-      );
+      const showRestart = Boolean(inGame && mode !== LevelControllerMode.GoalZoomOut);
       if (this._uiRestartVisible !== showRestart) {
         this._uiRestartVisible = showRestart;
         this.btnRestart.hidden = !showRestart;
+      }
+    }
+
+    if (this.btnTvSkip) {
+      const showTvSkip = Boolean(
+        this.isTouchInput &&
+          this.currentPanelId === PanelIds.Tv &&
+          this.panelTV &&
+          this.panelTV._current_mode === 'Idle'
+      );
+      if (this._uiTvSkipVisible !== showTvSkip) {
+        this._uiTvSkipVisible = showTvSkip;
+        this.btnTvSkip.hidden = !showTvSkip;
+      }
+    }
+
+    if (inGame && this.isTouchInput) {
+      const hasPlayerBall = lc.hasPlayerBall();
+      const hasEnemyBall = lc.m_enemyTeamFootballersWithBall.length > 0;
+      const isThrowArmed = lc.isThrowAimArmed();
+      const isCharging = lc.isPlayerChargingThrow();
+      const isGamePlay = mode === LevelControllerMode.GamePlay;
+      const isTimeout = mode === LevelControllerMode.Timeout;
+
+      let statusText = '';
+      let statusTone = 'tone-blue';
+      if (mode === LevelControllerMode.Opening) {
+        statusText = 'KICKOFF! You are BLUE • Attack RIGHT monster goal →';
+        statusTone = 'tone-blue';
+      } else if (isTimeout) {
+        statusText = 'TIMEOUT • Drag BLUE players to draw routes • Tap RESUME';
+        statusTone = 'tone-timeout';
+      } else if (mode === LevelControllerMode.GoalZoomOut) {
+        statusText =
+          this._current_repeat_reason === RepeatReason.Timeout
+            ? 'TIME UP! Watch the replay...'
+            : 'GOAL! Watch the replay...';
+        statusTone = 'tone-aim';
+      } else if (hasPlayerBall) {
+        if (isCharging || isThrowArmed) {
+          statusText = 'AIMING THROW • Drag toward target & release!';
+          statusTone = 'tone-aim';
+        } else {
+          statusText = 'BLUE HAS BALL • Tap field to run • Tap PASS to throw';
+          statusTone = 'tone-blue';
+        }
+      } else if (hasEnemyBall) {
+        statusText = 'RED HAS BALL • Tap TIMEOUT or a BLUE player to draw plays';
+        statusTone = 'tone-red';
+      } else {
+        statusText = 'NO BALL • Tap TIMEOUT or a BLUE player to draw plays';
+        statusTone = 'tone-blue';
+      }
+
+      if (this.mobileStatusText && this._uiStatusText !== statusText) {
+        this._uiStatusText = statusText;
+        this.mobileStatusText.textContent = statusText;
+      }
+      if (this.mobileStatusBar && this._uiStatusTone !== statusTone) {
+        if (this._uiStatusTone) this.mobileStatusBar.classList.remove(this._uiStatusTone);
+        this.mobileStatusBar.classList.add(statusTone);
+        this._uiStatusTone = statusTone;
+      }
+
+      if (this.btnMobilePass) {
+        const canPass = isGamePlay && hasPlayerBall;
+        const armed = canPass && (isThrowArmed || isCharging);
+        const passKey = `${canPass ? 1 : 0}:${armed ? 1 : 0}`;
+        if (this._uiPassStateKey !== passKey) {
+          this._uiPassStateKey = passKey;
+          this.btnMobilePass.disabled = !canPass;
+          this.btnMobilePass.classList.toggle('is-armed', armed);
+          this.btnMobilePass.setAttribute('aria-pressed', armed ? 'true' : 'false');
+          this.btnMobilePass.textContent = armed ? 'CANCEL AIM' : 'PASS / SHOOT';
+        }
+      }
+
+      if (this.btnMobileTimeout) {
+        const canToggleTimeout = isGamePlay || isTimeout;
+        const timeoutKey = `${canToggleTimeout ? 1 : 0}:${isTimeout ? 1 : 0}`;
+        if (this._uiTimeoutStateKey !== timeoutKey) {
+          this._uiTimeoutStateKey = timeoutKey;
+          this.btnMobileTimeout.disabled = !canToggleTimeout;
+          this.btnMobileTimeout.classList.toggle('is-timeout', isTimeout);
+          this.btnMobileTimeout.setAttribute('aria-pressed', isTimeout ? 'true' : 'false');
+          this.btnMobileTimeout.textContent = isTimeout ? 'RESUME PLAY' : 'TIMEOUT / PLAYS';
+        }
       }
     }
   }
@@ -243,7 +406,7 @@ export class MainApp {
 
     const label =
       total > 0
-        ? `LOADING MONSTERS... ${Math.round(pct * 100)}%`
+        ? `LOADING... ${Math.round(pct * 100)}% (${done}/${total})`
         : 'LOADING SCENE DATA...';
     hud.drawOutlinedText(label, hud.width * 0.5, 326, {
       font: 'Gadugi',
@@ -261,6 +424,15 @@ export class MainApp {
   async boot() {
     this._renderLoadingScreen(0, 0);
 
+    // Pre-await fonts with a short 600ms ceiling so CreakyFrank renders cleanly without blocking
+    const fontsReadyPromise =
+      typeof document !== 'undefined' && document.fonts && document.fonts.ready
+        ? Promise.race([
+            document.fonts.ready.catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, 600)),
+          ])
+        : Promise.resolve();
+
     // Load scene data JSON
     this.sceneData = await this.assetLoader.loadSceneData('data/scene_data.json');
 
@@ -273,21 +445,26 @@ export class MainApp {
       imageSet.add(p);
     }
 
-    // Start loading audio clips asynchronously while images preload
-    const audioPromise = this.audioController.loadClips(this.sceneData.audioClips || {});
-
-    // Preload all images with progress UI
+    // Load images FIRST with smooth per-image progress bar updates
     await this.assetLoader.loadAll(imageSet, (done, total) => {
-      if (done === total || done % 6 === 0) {
-        this._renderLoadingScreen(done, total);
-      }
+      this._renderLoadingScreen(done, total);
     });
 
-    // Wait briefly for audio fetches (ignore failures gracefully)
-    await audioPromise.catch(() => {});
+    await fontsReadyPromise;
+
+    const failedImages = this.assetLoader.getFailedPaths();
+    if (failedImages.length > 0) {
+      console.warn(
+        `[AssetLoader] ${failedImages.length} image(s) failed to load after retries:`,
+        failedImages
+      );
+    }
 
     // Restore persisted mute preference
     this.audioController.setMuted(this.saveManager.isMuted());
+
+    // Stream audio clips in the background AFTER images finish (never block Title!)
+    this.audioController.loadClips(this.sceneData.audioClips || {}, 3).catch(() => {});
 
     // Instantiate core game controllers & stadium
     this.fieldController = new FieldController(this);
@@ -339,10 +516,12 @@ export class MainApp {
 
     // Mouse events
     stage.addEventListener('mousedown', (e) => {
+      if (this._helpModalOpen) return;
       if (performance.now() < this._ignoreMouseUntil) return;
       if (e.button !== 0 && e.button !== 2) return;
       e.preventDefault();
       this.isTouchInput = false;
+      this._syncTouchClass();
       this.audioController.unlock();
 
       const pos = this._clientToStage(e.clientX, e.clientY);
@@ -381,8 +560,10 @@ export class MainApp {
     stage.addEventListener(
       'touchstart',
       (e) => {
+        if (this._helpModalOpen) return;
         e.preventDefault();
         this.isTouchInput = true;
+        this._syncTouchClass();
         this._ignoreMouseUntil = performance.now() + 500;
         this.audioController.unlock();
 
@@ -425,6 +606,7 @@ export class MainApp {
     const endTouch = (e) => {
       e.preventDefault();
       this._ignoreMouseUntil = performance.now() + 500;
+      this.audioController.unlock();
       if (this._activeTouchId === null) return;
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t = e.changedTouches[i];
@@ -467,6 +649,19 @@ export class MainApp {
       if (keyLower) this.inputState.keysDown.add(keyLower);
 
       if (e.repeat) return;
+
+      // Help modal shortcuts
+      if (this._helpModalOpen) {
+        if (code === 'Escape' || keyLower === '?' || keyLower === 'h') {
+          this.closeHelpModal();
+        }
+        return;
+      }
+
+      if (keyLower === '?') {
+        this.openHelpModal();
+        return;
+      }
 
       // Global mute toggle
       if (keyLower === 'm') {
@@ -526,6 +721,7 @@ export class MainApp {
       btn.addEventListener('touchend', (e) => {
         e.stopPropagation();
         this._ignoreMouseUntil = performance.now() + 500;
+        this.audioController.unlock();
       }, { passive: true });
       btn.addEventListener('pointerdown', stopAndUnlock);
       btn.addEventListener('mousedown', stopAndUnlock);
@@ -548,8 +744,48 @@ export class MainApp {
       this.toggleMute();
     });
 
+    wireButton(this.btnHelp, () => {
+      this.toggleHelpModal();
+    });
+
+    wireButton(this.btnHelpClose, () => {
+      this.closeHelpModal();
+    });
+
+    wireButton(this.btnHelpPlay, () => {
+      this.closeHelpModal();
+    });
+
+    if (this.helpModal) {
+      this.helpModal.addEventListener('click', (e) => {
+        if (e.target === this.helpModal) {
+          this.closeHelpModal();
+        }
+      });
+    }
+
     wireButton(this.btnRestart, () => {
       this.restartCurrentMatch();
+    });
+
+    wireButton(this.btnTvSkip, () => {
+      if (this.currentPanelId === PanelIds.Tv && this.panelTV) {
+        this.panelTV.skipTV();
+      }
+    });
+
+    wireButton(this.btnMobilePass, () => {
+      if (this.currentPanelId === PanelIds.Game && this.levelController) {
+        this.levelController.toggleThrowAimArmed();
+        this._syncUiControls();
+      }
+    });
+
+    wireButton(this.btnMobileTimeout, () => {
+      if (this.currentPanelId === PanelIds.Game && this.levelController) {
+        this.levelController.notify_pause_button_toggled();
+        this._syncUiControls();
+      }
     });
   }
 
@@ -580,6 +816,11 @@ export class MainApp {
   }
 
   _fixedUpdate() {
+    if (this._helpModalOpen) {
+      this._syncUiControls();
+      this.inputState.justPressedKeys.clear();
+      return;
+    }
     Util.dt_scale = 1.0;
     this.tweenManager.update(FIXED_DT);
     if (this.currentPanel && this.currentPanel.fixedUpdate) {
@@ -654,6 +895,10 @@ export class MainApp {
           cameraPos: camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null,
           loadedImages: app.assetLoader.getLoadedCount(),
           failedImages: app.assetLoader.getFailedPaths(),
+          audioLoadedCount: app.audioController.getLoadedCount(),
+          isTouchInput: app.isTouchInput,
+          throwAimArmed: lc ? lc.isThrowAimArmed() : false,
+          helpModalOpen: app._helpModalOpen,
           saveStats: app.saveManager.getStats(),
         };
       },

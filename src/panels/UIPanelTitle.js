@@ -116,6 +116,15 @@ export class UIPanelTitle {
     }
   }
 
+  _isIntroState() {
+    return (
+      this._current_state === TitleState.SpotcoLogoIn ||
+      this._current_state === TitleState.SpotcoLogoOut ||
+      this._current_state === TitleState.MNMLogoIn ||
+      this._current_state === TitleState.FadeToLoop
+    );
+  }
+
   onTouchBegin(_spos) {
     this._isTouchDown = true;
   }
@@ -125,15 +134,23 @@ export class UIPanelTitle {
   }
 
   onTouchEnd() {
-    if (this._isTouchDown && this._current_state === TitleState.Loop) {
-      this._tapReleased = true;
+    if (this._isTouchDown) {
+      if (this._isIntroState()) {
+        this.skipToLoop();
+        return;
+      }
+      if (this._current_state === TitleState.Loop) {
+        this._tapReleased = true;
+      }
     }
     this._isTouchDown = false;
   }
 
   onKeyDown(key) {
     if (key === 'Space' || key === 'Enter' || key === ' ') {
-      if (this._current_state === TitleState.Loop) {
+      if (this._isIntroState()) {
+        this.skipToLoop();
+      } else if (this._current_state === TitleState.Loop) {
         this._keyStartPressed = true;
       }
     }

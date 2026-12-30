@@ -128,22 +128,46 @@ export class InGameCommentaryManager {
     if (!ui || !lc) return;
 
     if (this._do_tutorial) {
-      if (ui.can_take_message() && lc.m_currentMode !== 'Opening') {
+      if (
+        ui.can_take_message() &&
+        lc.m_currentMode !== 'Opening' &&
+        lc.m_currentMode !== 'GoalZoomOut'
+      ) {
+        const isTouch = Boolean(this.main.isTouchInput);
+        const playerHasBall =
+          lc.get_footballer_team(lc.nullableCurrentFootballerWithBall()) ===
+          Team.PlayerTeam;
         if (!this._tutorial_has_issued_command) {
           if (lc.m_currentMode !== 'Timeout') {
-            ui._chats.push_message('Tap a teammate to plan their tactics!', 1);
+            if (isTouch) {
+              ui._chats.push_message(
+                playerHasBall
+                  ? 'You are BLUE! Attack RIGHT -> Tap field to run, tap PASS to throw!'
+                  : 'You are BLUE! Attack RIGHT -> Tap TIMEOUT or a BLUE player to draw plays!',
+                1
+              );
+            } else {
+              ui._chats.push_message(
+                'You are BLUE! Attack RIGHT -> Click a teammate or Space for tactics!',
+                1
+              );
+            }
           } else {
             ui._chats.push_message(
-              'Tap and drag teammates in timeout to give commands!',
+              isTouch
+                ? 'Drag BLUE players to draw run paths, then tap RESUME!'
+                : 'Tap and drag teammates in timeout to give commands!',
               1
             );
           }
         } else if (!this._tutorial_has_passed_ball) {
-          if (
-            lc.get_footballer_team(lc.nullableCurrentFootballerWithBall()) ===
-            Team.PlayerTeam
-          ) {
-            ui._chats.push_message('Double tap to aim and throw a pass!', 1);
+          if (playerHasBall) {
+            ui._chats.push_message(
+              isTouch
+                ? 'Tap PASS / SHOOT (or double-tap & hold) and drag to aim & throw!'
+                : 'Double tap or Right-drag to aim and throw a pass!',
+              1
+            );
           }
         } else {
           if (lc.m_currentMode === 'GamePlay') {
@@ -151,7 +175,7 @@ export class InGameCommentaryManager {
           }
         }
       }
-    } else {
+    } else if (lc.m_currentMode !== 'GoalZoomOut') {
       this._i_update_commentary();
     }
   }
@@ -208,9 +232,7 @@ export class InGameCommentaryManager {
   }
 
   notify_tutorial_pass_thrown() {
-    if (this._tutorial_has_issued_command) {
-      this._tutorial_has_passed_ball = true;
-    }
+    this._tutorial_has_passed_ball = true;
   }
 
   notify_tutorial_just_pressed_space() {

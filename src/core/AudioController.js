@@ -13,6 +13,7 @@ export class AudioController {
     this._sfxGain = null;
 
     this._clipUrls = new Map();
+    this._fetchPromises = new Map();
     this._rawBuffers = new Map();
     this._decodedBuffers = new Map();
     this._decodingPromises = new Map();
@@ -38,6 +39,8 @@ export class AudioController {
     };
     window.addEventListener('pointerdown', onGesture, { passive: true });
     window.addEventListener('touchstart', onGesture, { passive: true });
+    window.addEventListener('touchend', onGesture, { passive: true });
+    window.addEventListener('click', onGesture, { passive: true });
     window.addEventListener('keydown', onGesture, { passive: true });
   }
 
@@ -70,26 +73,87 @@ export class AudioController {
     return ctx;
   }
 
-  async loadClips(clipMap) {
-    if (!clipMap || typeof clipMap !== 'object') return;
-    const entries = Object.entries(clipMap);
-    await Promise.all(
-      entries.map(async ([clipId, url]) => {
-        if (!url) return;
-        this._clipUrls.set(clipId, url);
-        try {
-          const res = await fetch(encodeURI(url));
-          if (!res.ok) return;
-          const buf = await res.arrayBuffer();
-          this._rawBuffers.set(clipId, buf);
-          if (this._ctx && this._ctx.state === 'running') {
-            this._decodeClip(clipId);
+  _clipPriority(clipId) {
+    if (clipId === 'bgm_menu_intro') return 0;
+    if (clipId === 'bgm_menu_loop') return 1;
+    if (clipId === 'crowd' || clipId.startsWith('sfx_')) return 2;
+    if (clipId.startsWith('speak_')) return 3;
+    if (clipId === 'bgm_fanfare') return 4;
+    if (clipId === 'bgm_main_loop') return 5;
+    return 3;
+  }
+
+  _fetchClip(clipId) {
+    if (this._rawBuffers.has(clipId)) {
+      return Promise.resolve(this._rawBuffers.get(clipId));
+    }
+    if (this._fetchPromises.has(clipId)) {
+      return this._fetchPromises.get(clipId);
+    }
+    const url = this._clipUrls.get(clipId);
+    if (!url) return Promise.resolve(null);
+
+    const p = fetch(encodeURI(url))
+      .then((res) => (res.ok ? res.arrayBuffer() : null))
+      .then((buf) => {
+        this._fetchPromises.delete(clipId);
+        if (!buf) return null;
+        this._rawBuffers.set(clipId, buf);
+        if (this._ctx && this._ctx.state === 'running') {
+          this._decodeClip(clipId);
+          if (
+            this._activeBgm &&
+            this._activeBgm.state.clipId === clipId &&
+            !this._activeBgm.state.stopped &&
+            !this._activeBgm.state.source
+          ) {
+            this._startBgmNow(
+              clipId,
+              this._activeBgm.state.loop,
+              this._activeBgm.state
+            );
           }
-        } catch (_err) {
-          // Ignore individual audio fetch failures
         }
+        return buf;
       })
-    );
+      .catch(() => {
+        this._fetchPromises.delete(clipId);
+        return null;
+      });
+
+    this._fetchPromises.set(clipId, p);
+    return p;
+  }
+
+  async loadClips(clipMap, concurrency = 3) {
+    if (!clipMap || typeof clipMap !== 'object') return;
+    const entries = Object.entries(clipMap).filter(([, url]) => Boolean(url));
+    for (const [clipId, url] of entries) {
+      this._clipUrls.set(clipId, url);
+    }
+
+    // Prioritize menu BGM & SFX first, and heavy bgm_main_loop last
+    entries.sort((a, b) => this._clipPriority(a[0]) - this._clipPriority(b[0]));
+
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < entries.length) {
+        const idx = cursor++;
+        const [clipId] = entries[idx];
+        await this._fetchClip(clipId);
+      }
+    };
+
+    const workers = [];
+    const count = Math.min(Math.max(1, concurrency), entries.length);
+    for (let i = 0; i < count; i++) {
+      workers.push(worker());
+    }
+    await Promise.all(workers);
+  }
+
+  getLoadedCount() {
+    return this._rawBuffers.size;
   }
 
   async _decodeClip(clipId) {
@@ -250,8 +314,22 @@ export class AudioController {
     const cached = this._decodedBuffers.get(clipId);
     if (cached) {
       launch(cached);
-    } else {
+    } else if (this._rawBuffers.has(clipId)) {
       this._decodeClip(clipId).then(launch);
+    } else if (this._clipUrls.has(clipId)) {
+      // Prioritize downloading the requested BGM immediately
+      this._fetchClip(clipId).then((buf) => {
+        if (!buf) {
+          state.playing = false;
+          return;
+        }
+        if (state.stopped || (this._activeBgm && this._activeBgm.state !== state) || state.source) {
+          return;
+        }
+        this._decodeClip(clipId).then(launch);
+      });
+    } else {
+      state.playing = false;
     }
   }
 

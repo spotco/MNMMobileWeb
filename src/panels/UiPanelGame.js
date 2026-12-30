@@ -430,21 +430,19 @@ export class UiPanelGame {
       );
     }
 
-    // 7. Tactical Timeout Banner
-    if (isTimeout) {
-      const isTouch = Boolean(this.main.isTouchInput);
+    // 7. Tactical Timeout Banner (desktop canvas banner; mobile uses crisp DOM status banner)
+    if (isTimeout && !this.main.isTouchInput) {
       const bannerW = 670;
       const bannerH = 42;
       const bannerX = (CANVAS_WIDTH - bannerW) * 0.5;
       const bannerY = 14;
-      const bannerText = isTouch
-        ? 'TIMEOUT • DRAG TEAMMATES • TAP FIELD TO RESUME'
-        : 'TIMEOUT • DRAG TEAMMATES TO ROUTE • CLICK FIELD / SPACE TO RESUME';
+      const bannerText =
+        'TIMEOUT • DRAG TEAMMATES TO ROUTE • CLICK FIELD / SPACE TO RESUME';
 
       hud.drawRoundRect(bannerX, bannerY, bannerW, bannerH, 10, 'rgba(10, 14, 28, 0.88)', 1);
       hud.drawOutlinedText(bannerText, CANVAS_WIDTH * 0.5, bannerY + bannerH * 0.5 + 1, {
         font: 'Gadugi',
-        size: isTouch ? 22 : 19,
+        size: 19,
         weight: 'bold',
         color: '#ffd525',
         shadowColor: '#000000',

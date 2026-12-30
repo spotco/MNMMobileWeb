@@ -20,10 +20,10 @@ export const UIPanelTVMode = Object.freeze({
 const DOUBLE_TAP_WINDOW_MS = 500;
 const DOUBLE_TAP_GAP_MS = 450;
 const SKIP_ZONE = Object.freeze({
-  minX: 680,
+  minX: 620,
   maxX: 1000,
   minY: 0,
-  maxY: 115,
+  maxY: 130,
 });
 
 export class UIPanelTV {
@@ -258,6 +258,12 @@ export class UIPanelTV {
     }
   }
 
+  skipTV() {
+    if (this._current_mode === UIPanelTVMode.Idle) {
+      this._double_tap_activated = true;
+    }
+  }
+
   onTouchEnd() {
     if (this._current_mode !== UIPanelTVMode.Idle) return;
     const now = performance.now();
@@ -275,8 +281,9 @@ export class UIPanelTV {
       (this._lastTapEndTime > 0 && now - this._lastTapEndTime <= DOUBLE_TAP_WINDOW_MS)
     ) {
       this._double_tap_activated = true;
-    } else if (!this._chats._text_scroll.finished()) {
-      this._chats._text_scroll.finish();
+    } else {
+      // Single tap finishes current typing line, or immediately advances to next line
+      this._chats.advance_next();
     }
 
     this._beganOnSkipButton = false;
@@ -415,19 +422,21 @@ export class UIPanelTV {
 
   render3D(renderer) {
     // Pass 1: Render live stadium + MNM logo to TV monitor RenderTexture
-    renderer.beginRenderToTexture(512, 256, [0.08, 0.14, 0.08, 1]);
-    renderer.setCamera({
-      pos: this.fieldRenderCamera.pos,
-      eulerDeg: this.fieldRenderCamera.eulerDeg,
-      fov: this.fieldRenderCamera.fov || 80,
-      near: 1,
-      far: Math.max(this.fieldRenderCamera.far || 2000, 5000),
-      aspect: 512 / 256,
-    });
-    if (this.main.stadium) {
-      this.main.stadium.render(renderer, { showMnmLogo: true });
+    let tvTex = null;
+    if (renderer.beginRenderToTexture(512, 256, [0.08, 0.14, 0.08, 1])) {
+      renderer.setCamera({
+        pos: this.fieldRenderCamera.pos,
+        eulerDeg: this.fieldRenderCamera.eulerDeg,
+        fov: this.fieldRenderCamera.fov || 80,
+        near: 1,
+        far: Math.max(this.fieldRenderCamera.far || 2000, 5000),
+        aspect: 512 / 256,
+      });
+      if (this.main.stadium) {
+        this.main.stadium.render(renderer, { showMnmLogo: true });
+      }
+      tvTex = renderer.endRenderToTexture();
     }
-    const tvTex = renderer.endRenderToTexture();
 
     // Pass 2: Render TV Studio
     renderer.beginFrame([0.05, 0.05, 0.08, 1]);
@@ -464,29 +473,29 @@ export class UIPanelTV {
   }
 
   renderHud(hud) {
-    // Top-right tappable skip button / hint
+    // Top-right tappable skip button / hint (on touch devices, crisp DOM SKIP TV >> button is shown)
     const isTouch = Boolean(this.main.isTouchInput);
-    const skipW = 300;
-    const skipH = 42;
-    const skipX = hud.width - skipW - 14;
-    const skipY = 12;
-    const skipLabel = isTouch
-      ? 'SKIP >>  (TAP HERE / DOUBLE TAP)'
-      : 'SKIP >>  (CLICK / SPACE TO SKIP)';
+    if (!isTouch) {
+      const skipW = 300;
+      const skipH = 42;
+      const skipX = hud.width - skipW - 14;
+      const skipY = 12;
+      const skipLabel = 'SKIP >>  (CLICK / SPACE TO SKIP)';
 
-    hud.drawRoundRect(skipX, skipY, skipW, skipH, 10, 'rgba(10, 14, 28, 0.78)', 1);
-    hud.drawOutlinedText(skipLabel, skipX + skipW * 0.5, skipY + skipH * 0.5 + 1, {
-      font: 'CreakyFrank',
-      size: 20,
-      color: '#ffffff',
-      shadowColor: 'rgba(0,0,0,0.85)',
-      shadowOffsetX: 2,
-      shadowOffsetY: 2,
-      align: 'center',
-      baseline: 'middle',
-      maxWidth: skipW - 20,
-      alpha: 0.95,
-    });
+      hud.drawRoundRect(skipX, skipY, skipW, skipH, 10, 'rgba(10, 14, 28, 0.78)', 1);
+      hud.drawOutlinedText(skipLabel, skipX + skipW * 0.5, skipY + skipH * 0.5 + 1, {
+        font: 'CreakyFrank',
+        size: 20,
+        color: '#ffffff',
+        shadowColor: 'rgba(0,0,0,0.85)',
+        shadowOffsetX: 2,
+        shadowOffsetY: 2,
+        align: 'center',
+        baseline: 'middle',
+        maxWidth: skipW - 20,
+        alpha: 0.95,
+      });
+    }
 
     // Bottom dialogue banner
     const chatAlpha = this._chats.getAlpha();

@@ -60,6 +60,7 @@
       touch-action: none;
       -webkit-touch-callout: none;
       overscroll-behavior: none;
+      flex-shrink: 0;
     }
 
     #gl-canvas,
@@ -102,10 +103,10 @@
       padding: 0;
       border: 1px solid rgba(255, 255, 255, 0.24);
       border-radius: 10px;
-      background: rgba(12, 16, 30, 0.74);
+      background: rgba(12, 16, 30, 0.78);
       color: #e6ecf8;
       cursor: pointer;
-      opacity: 0.85;
+      opacity: 0.88;
       backdrop-filter: blur(4px);
       -webkit-backdrop-filter: blur(4px);
       transition: opacity 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, transform 0.08s ease;
@@ -127,11 +128,24 @@
       border-color: rgba(255, 116, 106, 0.55);
     }
 
+    #ui-controls button.is-active {
+      color: #6af5ff;
+      border-color: rgba(106, 245, 255, 0.75);
+      background: rgba(18, 36, 58, 0.92);
+      opacity: 1;
+    }
+
     #ui-controls button svg {
       width: 22px;
       height: 22px;
       display: block;
       pointer-events: none;
+    }
+
+    #btn-help {
+      font-weight: 800;
+      font-size: 20px;
+      line-height: 1;
     }
 
     #btn-mute .icon-muted {
@@ -144,6 +158,435 @@
 
     #btn-mute.is-muted .icon-muted {
       display: block;
+    }
+
+    /* Mobile-only UI hidden completely on non-touch desktop */
+    #btn-tv-skip,
+    #mobile-status-bar,
+    #mobile-action-dock {
+      display: none;
+    }
+
+    /* TV Skip DOM Button (touch only, TVPanel only) */
+    body.is-touch[data-panel="TVPanel"] #btn-tv-skip:not([hidden]) {
+      position: fixed;
+      top: max(10px, env(safe-area-inset-top));
+      right: max(10px, env(safe-area-inset-right));
+      z-index: 95;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 46px;
+      padding: 0 18px;
+      border: 2px solid #e4f583;
+      border-radius: 12px;
+      background: rgba(14, 20, 38, 0.92);
+      color: #e4f583;
+      font-family: 'Gadugi', system-ui, sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+      touch-action: manipulation;
+      -webkit-touch-callout: none;
+    }
+
+    body.is-touch[data-panel="TVPanel"] #btn-tv-skip:active {
+      transform: scale(0.95);
+      background: rgba(34, 46, 78, 0.96);
+    }
+
+    /* Mobile Portrait Layout: place status above #stage and ergonomic controls below #stage */
+    @media (orientation: portrait) {
+      body.is-touch {
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        gap: 12px;
+        padding: max(60px, calc(env(safe-area-inset-top) + 52px)) 0 max(16px, env(safe-area-inset-bottom)) 0;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-status-bar {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: calc(100vw - 20px);
+        max-width: 480px;
+        min-height: 44px;
+        padding: 8px 14px;
+        border-radius: 12px;
+        border: 1.5px solid rgba(106, 245, 255, 0.55);
+        background: rgba(13, 20, 38, 0.92);
+        color: #eef6ff;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1.25;
+        text-align: center;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.55);
+        pointer-events: none;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-action-dock {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 10px;
+        width: calc(100vw - 24px);
+        max-width: 480px;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-action-row {
+        display: flex;
+        width: 100%;
+        gap: 12px;
+      }
+
+      body.is-touch[data-panel="GamePanel"] .mobile-action-btn {
+        flex: 1;
+        min-height: 54px;
+        padding: 10px 12px;
+        border-radius: 14px;
+        font-size: 14px;
+        font-weight: 800;
+        letter-spacing: 0.03em;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-rotate-tip {
+        display: block;
+        font-size: 12px;
+        color: #8f9bb6;
+        letter-spacing: 0.02em;
+        text-align: center;
+      }
+    }
+
+    /* Mobile Landscape Layout: stack top-left buttons vertically in left gutter, sleek pill & gutter buttons */
+    @media (orientation: landscape) {
+      body.is-touch #ui-controls {
+        flex-direction: column;
+        top: max(6px, env(safe-area-inset-top));
+        left: max(6px, env(safe-area-inset-left));
+        gap: 6px;
+      }
+
+      body.is-touch #ui-controls button {
+        min-width: 40px;
+        min-height: 40px;
+        width: 40px;
+        height: 40px;
+        border-radius: 9px;
+      }
+
+      body.is-touch #ui-controls button svg {
+        width: 20px;
+        height: 20px;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-status-bar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        position: fixed;
+        top: max(6px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 85;
+        max-width: min(520px, calc(100vw - 176px));
+        padding: 5px 14px;
+        border-radius: 999px;
+        border: 1px solid rgba(106, 245, 255, 0.55);
+        background: rgba(10, 15, 30, 0.84);
+        color: #eef6ff;
+        font-size: 11.5px;
+        font-weight: 700;
+        line-height: 1.2;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        backdrop-filter: blur(4px);
+        -webkit-backdrop-filter: blur(4px);
+        pointer-events: none;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-action-dock {
+        display: block;
+        position: fixed;
+        inset: 0;
+        z-index: 88;
+        pointer-events: none;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-action-row {
+        display: block;
+        pointer-events: none;
+      }
+
+      body.is-touch[data-panel="GamePanel"] .mobile-action-btn {
+        position: fixed;
+        bottom: max(10px, env(safe-area-inset-bottom));
+        pointer-events: auto;
+        width: 64px;
+        min-height: 54px;
+        padding: 6px 4px;
+        border-radius: 12px;
+        font-size: 11px;
+        font-weight: 800;
+        line-height: 1.15;
+        text-align: center;
+        letter-spacing: 0.02em;
+      }
+
+      body.is-touch[data-panel="GamePanel"] #btn-mobile-timeout {
+        left: max(6px, env(safe-area-inset-left));
+      }
+
+      body.is-touch[data-panel="GamePanel"] #btn-mobile-pass {
+        right: max(6px, env(safe-area-inset-right));
+      }
+
+      body.is-touch[data-panel="GamePanel"] #mobile-rotate-tip {
+        display: none;
+      }
+    }
+
+    /* Narrower landscape viewports (<= 19:10): lift corner buttons above bottom HUD bar */
+    @media (orientation: landscape) and (max-aspect-ratio: 19/10) {
+      body.is-touch[data-panel="GamePanel"] .mobile-action-btn {
+        bottom: max(48px, calc(env(safe-area-inset-bottom) + 44px));
+      }
+    }
+
+    /* Shared Mobile Status Bar tones */
+    body.is-touch[data-panel="GamePanel"] #mobile-status-bar.tone-blue {
+      border-color: rgba(106, 245, 255, 0.72);
+      color: #d9fbff;
+    }
+
+    body.is-touch[data-panel="GamePanel"] #mobile-status-bar.tone-aim {
+      border-color: rgba(255, 213, 37, 0.92);
+      background: rgba(46, 34, 8, 0.94);
+      color: #ffe97a;
+    }
+
+    body.is-touch[data-panel="GamePanel"] #mobile-status-bar.tone-timeout {
+      border-color: rgba(114, 255, 152, 0.88);
+      background: rgba(10, 38, 24, 0.94);
+      color: #b7ffcb;
+    }
+
+    body.is-touch[data-panel="GamePanel"] #mobile-status-bar.tone-red {
+      border-color: rgba(255, 116, 106, 0.8);
+      background: rgba(42, 14, 18, 0.94);
+      color: #ffd4d0;
+    }
+
+    /* Shared Mobile Action Button Styling */
+    .mobile-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Gadugi', system-ui, sans-serif;
+      cursor: pointer;
+      border: 2px solid rgba(255, 255, 255, 0.28);
+      color: #f3f7ff;
+      background: rgba(16, 24, 46, 0.88);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+      transition: transform 0.08s ease, background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+      touch-action: manipulation;
+      -webkit-touch-callout: none;
+    }
+
+    .mobile-action-btn:active:not(:disabled) {
+      transform: scale(0.95);
+    }
+
+    .mobile-action-btn:disabled {
+      opacity: 0.36;
+      cursor: default;
+      box-shadow: none;
+    }
+
+    #btn-mobile-pass {
+      border-color: rgba(106, 245, 255, 0.72);
+      background: rgba(12, 42, 62, 0.9);
+      color: #9ff8ff;
+    }
+
+    #btn-mobile-pass.is-armed {
+      border-color: #ffd525;
+      background: rgba(128, 92, 8, 0.95);
+      color: #fff6c2;
+      box-shadow: 0 0 18px rgba(255, 213, 37, 0.45);
+    }
+
+    #btn-mobile-timeout {
+      border-color: rgba(228, 245, 131, 0.65);
+      background: rgba(28, 30, 52, 0.9);
+      color: #e4f583;
+    }
+
+    #btn-mobile-timeout.is-timeout {
+      border-color: #6aff9b;
+      background: rgba(12, 74, 40, 0.95);
+      color: #d6ffe2;
+      box-shadow: 0 0 18px rgba(106, 255, 155, 0.4);
+    }
+
+    /* How-To-Play Help Modal (Mobile & Desktop) */
+    #help-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 14px;
+      background: rgba(5, 8, 18, 0.82);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    #help-modal[hidden] {
+      display: none;
+    }
+
+    #help-card {
+      width: 100%;
+      max-width: 480px;
+      max-height: calc(100dvh - 24px);
+      overflow-y: auto;
+      background: #101629;
+      border: 2px solid rgba(106, 245, 255, 0.55);
+      border-radius: 16px;
+      padding: 18px 18px 16px;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
+      color: #e8eefb;
+      touch-action: pan-y;
+    }
+
+    .help-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .help-title {
+      margin: 0;
+      font-family: 'CreakyFrank', 'Gadugi', sans-serif;
+      font-size: 26px;
+      color: #e4f583;
+      letter-spacing: 0.03em;
+    }
+
+    #btn-help-close {
+      min-width: 44px;
+      min-height: 44px;
+      width: 44px;
+      height: 44px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      border-radius: 10px;
+      background: rgba(255, 255, 255, 0.08);
+      color: #ffffff;
+      font-size: 22px;
+      line-height: 1;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .help-list {
+      list-style: none;
+      margin: 0 0 14px;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .help-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 13.5px;
+      line-height: 1.4;
+    }
+
+    .help-badge {
+      flex-shrink: 0;
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 13px;
+      color: #08101d;
+    }
+
+    .help-badge.b-goal { background: #6af5ff; }
+    .help-badge.b-ball { background: #ffd525; }
+    .help-badge.b-tactics { background: #7dff9b; }
+
+    .help-item strong {
+      color: #ffffff;
+    }
+
+    .help-blue { color: #6af5ff; font-weight: 800; }
+    .help-gold { color: #ffd525; font-weight: 800; }
+    .help-green { color: #7dff9b; font-weight: 800; }
+
+    #btn-help-play {
+      width: 100%;
+      min-height: 46px;
+      border: 2px solid #6af5ff;
+      border-radius: 12px;
+      background: linear-gradient(180deg, #1a5b7a, #103b54);
+      color: #ffffff;
+      font-family: 'Gadugi', system-ui, sans-serif;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    #btn-help-play:active {
+      transform: scale(0.98);
+    }
+
+    @media (max-height: 440px) {
+      #help-card {
+        padding: 12px 14px;
+      }
+      .help-header {
+        margin-bottom: 8px;
+      }
+      .help-title {
+        font-size: 21px;
+      }
+      .help-list {
+        gap: 7px;
+        margin-bottom: 10px;
+      }
+      .help-item {
+        padding: 7px 10px;
+        font-size: 12.5px;
+        line-height: 1.3;
+      }
+      #btn-help-play {
+        min-height: 40px;
+        font-size: 14px;
+      }
     }
 
     #controls-hint {
@@ -194,18 +637,18 @@
     }
 
     @media (hover: hover) and (pointer: fine) and (min-width: 721px) and (min-height: 520px) {
-      body {
+      body:not(.is-touch) {
         padding-bottom: 26px;
       }
 
-      #stage {
+      body:not(.is-touch) #stage {
         width: min(100vw, calc((100dvh - 26px) * 1000 / 562));
         height: min(calc(100dvh - 26px), calc(100vw * 562 / 1000));
       }
     }
 
     @media (pointer: coarse), (hover: none), (max-width: 720px), (max-height: 519px) {
-      body {
+      body:not(.is-touch) {
         padding-bottom: 0;
       }
 
@@ -217,10 +660,24 @@
   </style>
 </head>
 <body>
+  <div id="mobile-status-bar" role="status" aria-live="polite">
+    <span id="mobile-status-text">BLUE HAS BALL &bull; Tap field to run &bull; Tap PASS to throw</span>
+  </div>
+
   <div id="stage">
     <canvas id="gl-canvas" width="1000" height="562"></canvas>
     <canvas id="hud-canvas" width="1000" height="562"></canvas>
   </div>
+
+  <div id="mobile-action-dock">
+    <div id="mobile-action-row">
+      <button id="btn-mobile-pass" class="mobile-action-btn" type="button" aria-pressed="false">PASS / SHOOT</button>
+      <button id="btn-mobile-timeout" class="mobile-action-btn" type="button" aria-pressed="false">TIMEOUT / PLAYS</button>
+    </div>
+    <div id="mobile-rotate-tip">Tip: Rotate phone for bigger field</div>
+  </div>
+
+  <button id="btn-tv-skip" type="button" aria-label="Skip TV Intro" hidden>SKIP TV &raquo;</button>
 
   <div id="ui-controls">
     <button id="btn-mute" type="button" aria-label="Toggle Mute" aria-pressed="false" title="Toggle Mute (M)">
@@ -235,6 +692,7 @@
         <line x1="16" y1="9" x2="22" y2="15"></line>
       </svg>
     </button>
+    <button id="btn-help" type="button" aria-label="How to Play" aria-pressed="false" title="How to Play (?)">?</button>
     <button id="btn-restart" type="button" aria-label="Restart Match" title="Restart Match (R)" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
@@ -243,8 +701,32 @@
     </button>
   </div>
 
+  <div id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-modal-title" hidden>
+    <div id="help-card">
+      <div class="help-header">
+        <h2 id="help-modal-title" class="help-title">HOW TO PLAY</h2>
+        <button id="btn-help-close" type="button" aria-label="Close How to Play">&times;</button>
+      </div>
+      <ul class="help-list">
+        <li class="help-item">
+          <span class="help-badge b-goal">1</span>
+          <div><strong>GOAL:</strong> You are <span class="help-blue">BLUE (HOME)</span> &mdash; score in the <span class="help-blue">RIGHT</span> monster goal!</div>
+        </li>
+        <li class="help-item">
+          <span class="help-badge b-ball">2</span>
+          <div><strong>WITH BALL:</strong> <strong>Tap field</strong> to run &bull; Tap <span class="help-gold">PASS / SHOOT</span> (or double-tap &amp; hold) and drag to aim &amp; throw!</div>
+        </li>
+        <li class="help-item">
+          <span class="help-badge b-tactics">3</span>
+          <div><strong>WITHOUT BALL / TACTICS:</strong> Tap <span class="help-green">TIMEOUT</span> (or tap a <span class="help-blue">BLUE player</span>) to freeze time, <strong>drag BLUE players</strong> to draw run paths, then tap <span class="help-green">RESUME</span>!</div>
+        </li>
+      </ul>
+      <button id="btn-help-play" type="button">GOT IT &mdash; PLAY!</button>
+    </div>
+  </div>
+
   <div id="controls-hint">
-    Click: Move &bull; Double-Click / Right-Drag: Throw &bull; Space / Click Teammate: Timeout &bull; WASD: Steer &bull; M: Mute &bull; R: Restart
+    Click: Move &bull; Double-Click / Right-Drag: Throw &bull; Space / Click Teammate: Timeout &bull; WASD: Steer &bull; M: Mute &bull; R: Restart &bull; ?: Help
   </div>
 
   <a id="source-link" href="https://github.com/spotco/MNM_Mobile" target="_blank" rel="noopener noreferrer">original source</a>

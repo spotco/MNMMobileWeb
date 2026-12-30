@@ -84,6 +84,21 @@ export class ChatManager {
     this.clear_messages();
   }
 
+  advance_next() {
+    if (!this._text_scroll.finished()) {
+      this._text_scroll.finish();
+      return;
+    }
+    if (this._messages.length > 0) {
+      this._text_scroll.load(this._messages.shift());
+      this._current_id = this._ids.shift();
+      this._ct = 150;
+      this._imgTarAlpha = 1;
+    } else {
+      this._ct = 0;
+    }
+  }
+
   fixedUpdate() {
     this._text_scroll.fixedUpdate();
 

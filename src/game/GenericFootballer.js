@@ -145,11 +145,19 @@ export class GenericFootballer {
     let b = 1;
 
     if (lc && lc.footballer_has_ball(this) && !this._is_timeout) {
-      reticule_anim_speed = -1.3;
-      reticule_scale = 270;
-      r = 0.25;
-      g = 0.86;
-      b = 0.25;
+      if (this._ball_charging || lc._control_manager?.isThrowAimArmed()) {
+        reticule_anim_speed = -2.2;
+        reticule_scale = 300;
+        r = 1.0;
+        g = 0.84;
+        b = 0.16;
+      } else {
+        reticule_anim_speed = -1.3;
+        reticule_scale = 270;
+        r = 0.25;
+        g = 0.86;
+        b = 0.25;
+      }
     } else if (lc && lc.m_timeoutSelectedFootballer === this) {
       reticule_anim_speed = 1.5;
       reticule_scale = 270;
@@ -314,11 +322,15 @@ export class GenericFootballer {
       } else if (cm._this_frame_touch_ended && this._ball_charging) {
         if (this._throw_charge_ct > 100) {
           this.throw_ball(dir, this._throw_charge_ct);
+        } else if (cm._this_touch_was_armed_throw && (this._throw_charge_ct > 35 || dist > 90)) {
+          this.throw_ball(dir, Math.max(100, this._throw_charge_ct));
         } else if (dist > 200) {
           this.throw_ball(dir, 100);
         }
         this._ball_charging = false;
         this._throw_charge_ct = 0;
+        cm.setThrowAimArmed(false);
+        cm._this_touch_was_armed_throw = false;
       } else {
         this._ball_charging = false;
 
@@ -593,7 +605,8 @@ export class GenericFootballer {
   }
 
   ContainsPointClick(pt) {
-    return Math.hypot(pt.x - this.pos.x, pt.y - this.pos.y) < 65;
+    const hitRadius = this.main?.isTouchInput ? 95 : 65;
+    return Math.hypot(pt.x - this.pos.x, pt.y - this.pos.y) < hitRadius;
   }
 
   SetSelectedForAFrame() {
