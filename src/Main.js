@@ -1,0 +1,694 @@
+import {
+  CANVAS_HEIGHT,
+  CANVAS_WIDTH,
+  Difficulty,
+  FIXED_DT,
+  GameLevel,
+  PanelIds,
+  PauseFlags,
+  RepeatReason,
+} from './Constants.js';
+import { Util } from './Util.js';
+import { SaveManager } from './SaveManager.js';
+import { AssetLoader } from './engine/AssetLoader.js';
+import { Renderer3D } from './engine/Renderer3D.js';
+import { HudRenderer } from './engine/HudRenderer.js';
+import { TweenManager } from './engine/Tween.js';
+import { AudioController } from './core/AudioController.js';
+import { PauseHelper } from './core/PauseHelper.js';
+import { SpriteResourceDB } from './core/SpriteResourceDB.js';
+import { FieldController } from './game/FieldController.js';
+import { FollowCamera } from './game/FollowCamera.js';
+import { StadiumEnvironment } from './game/StadiumEnvironment.js';
+import {
+  LevelController,
+  LevelControllerMode,
+  StartMode,
+} from './game/LevelController.js';
+import { UIPanelTitle } from './panels/UIPanelTitle.js';
+import { UIPanelTV } from './panels/UIPanelTV.js';
+import { UiPanelGame } from './panels/UiPanelGame.js';
+
+const EXTRA_PRELOAD_IMAGES = [
+  'img/Data/blob_shadow.png',
+  'img/Data/Release/_0008_Enemy-Goal-Top.png',
+  'img/Data/Release/_0008_Enemy-Goal-Top_2.png',
+  'img/Data/Release/_0009_Enemy-Goal-Bottom.png',
+  'img/Data/Release/_0010_Player-Goal-Top.png',
+  'img/Data/Release/_0010_Player-Goal-Top_2.png',
+  'img/Data/Release/_0011_Player-Goal-bottom.png',
+  'img/Data/Release/referee.png',
+  'img/Sprites/_Character/Refarm.png',
+  'img/Sprites/_Character/Refbody.png',
+  'img/Sprites/_Character/ball.png',
+  'img/Sprites/_FX/Ball trail.png',
+  'img/Sprites/_FX/blood_img.png',
+  'img/Sprites/_FX/Circle.png',
+  'img/Sprites/_FX/Confetti/Confetti1.png',
+  'img/Sprites/_FX/part_explosion.png',
+  'img/Sprites/_FX/Ref notice.png',
+  'img/Sprites/_UI/GAME-ON!.png',
+  'img/Sprites/_UI/GOAL!.png',
+  'img/Sprites/_UI/TIME-UP.png',
+  'img/Sprites/_UI/MNM_logo.png',
+  'img/Sprites/_UI/aim_reticle.png',
+  'img/Sprites/_UI/blank.png',
+  'img/Sprites/_UI/hud_bar.png',
+  'img/Sprites/_UI/logo_away.png',
+  'img/Sprites/_UI/logo_home.png',
+  'img/Sprites/_UI/mouse_target.png',
+  'img/Sprites/_UI/move_arrow_cross.png',
+  'img/Sprites/_UI/move_arrow_dot.png',
+  'img/Sprites/_UI/pause_icon.png',
+  'img/Sprites/_tv/dialogue_back.png',
+  'img/Sprites/_tv/ske_head_left.png',
+  'img/Sprites/_tv/ske_head_left_jaw.png',
+  'img/Sprites/_tv/ske_head_right.png',
+  'img/Sprites/_tv/ske_head_right_jaw.png',
+];
+
+export class MainApp {
+  constructor() {
+    this.stage = document.getElementById('stage');
+    this.glCanvas = document.getElementById('gl-canvas');
+    this.hudCanvas = document.getElementById('hud-canvas');
+
+    this.assetLoader = new AssetLoader();
+    this.renderer = new Renderer3D(this.glCanvas, this.assetLoader);
+    this.hud = new HudRenderer(this.hudCanvas, this.assetLoader);
+    this.audioController = new AudioController();
+    this.saveManager = new SaveManager();
+    this.pauseHelper = new PauseHelper();
+    this.tweenManager = new TweenManager();
+
+    this.sceneData = null;
+    this.fieldController = null;
+    this.gameCamera = null;
+    this.stadium = null;
+    this.levelController = null;
+
+    this.panelTitle = null;
+    this.panelTV = null;
+    this.panelGame = null;
+    this.panels = {};
+    this.currentPanelId = null;
+    this.currentPanel = null;
+
+    this._current_level = GameLevel.Level1;
+    this._current_repeat_reason = RepeatReason.None;
+
+    this.inputState = {
+      keysDown: new Set(),
+      justPressedKeys: new Set(),
+      pointerPos: { x: CANVAS_WIDTH * 0.5, y: CANVAS_HEIGHT * 0.5 },
+      isPointerDown: false,
+      isRightOrShift: false,
+    };
+
+    this._activeTouchId = null;
+    this._ignoreMouseUntil = 0;
+
+    this._running = false;
+    this._lastFrameTime = 0;
+    this._accumulator = 0;
+    this._rafId = 0;
+  }
+
+  // PauseHelper delegation (both camelCase and Unity C# PascalCase)
+  isPaused(flag) {
+    return this.pauseHelper.isPaused(flag);
+  }
+  IsPaused(flag) {
+    return this.pauseHelper.isPaused(flag);
+  }
+  pause(flag) {
+    this.pauseHelper.pause(flag);
+  }
+  Pause(flag) {
+    this.pauseHelper.pause(flag);
+  }
+  unpause(flag) {
+    this.pauseHelper.unpause(flag);
+  }
+  Unpause(flag) {
+    this.pauseHelper.unpause(flag);
+  }
+
+  changeCurrentPanel(panelId) {
+    const nextPanel = this.panels[panelId];
+    if (!nextPanel) return;
+
+    if (this.currentPanel && this.currentPanel !== nextPanel) {
+      this.currentPanel.onExit();
+    }
+
+    this.currentPanelId = panelId;
+    this.currentPanel = nextPanel;
+    this.currentPanel.onEnter();
+  }
+
+  ChangeCurrentPanel(panelId) {
+    this.changeCurrentPanel(panelId);
+  }
+
+  _renderLoadingScreen(done, total) {
+    const hud = this.hud;
+    hud.clear();
+    hud.drawRect(0, 0, hud.width, hud.height, '#0b0a19', 1);
+
+    hud.drawOutlinedText('MONDAY NIGHT MONSTERS', hud.width * 0.5, 224, {
+      font: 'CreakyFrank',
+      size: 46,
+      color: '#e4f583',
+      shadowColor: '#000000',
+      shadowOffsetX: 3,
+      shadowOffsetY: 3,
+      align: 'center',
+      baseline: 'middle',
+    });
+
+    const barW = 420;
+    const barH = 18;
+    const barX = (hud.width - barW) * 0.5;
+    const barY = 286;
+    const pct = total > 0 ? Math.min(1, done / total) : 0;
+
+    hud.drawRoundRect(barX, barY, barW, barH, 9, '#1f2338', 1);
+    if (pct > 0) {
+      hud.drawRoundRect(
+        barX + 2,
+        barY + 2,
+        Math.max(8, (barW - 4) * pct),
+        barH - 4,
+        7,
+        '#6af5ff',
+        1
+      );
+    }
+
+    const label =
+      total > 0
+        ? `LOADING MONSTERS... ${Math.round(pct * 100)}%`
+        : 'LOADING SCENE DATA...';
+    hud.drawOutlinedText(label, hud.width * 0.5, 326, {
+      font: 'Gadugi',
+      size: 16,
+      weight: 'bold',
+      color: '#b8c4dc',
+      shadowColor: '#000000',
+      shadowOffsetX: 1,
+      shadowOffsetY: 1,
+      align: 'center',
+      baseline: 'middle',
+    });
+  }
+
+  async boot() {
+    this._renderLoadingScreen(0, 0);
+
+    // Load scene data JSON
+    this.sceneData = await this.assetLoader.loadSceneData('data/scene_data.json');
+
+    // Collect all image paths from sceneData, SpriteResourceDB, and UI/FX list
+    const imageSet = this.assetLoader.collectSceneImagePaths(this.sceneData, new Set());
+    for (const p of SpriteResourceDB.getAllSpritePaths()) {
+      imageSet.add(p);
+    }
+    for (const p of EXTRA_PRELOAD_IMAGES) {
+      imageSet.add(p);
+    }
+
+    // Start loading audio clips asynchronously while images preload
+    const audioPromise = this.audioController.loadClips(this.sceneData.audioClips || {});
+
+    // Preload all images with progress UI
+    await this.assetLoader.loadAll(imageSet, (done, total) => {
+      if (done === total || done % 6 === 0) {
+        this._renderLoadingScreen(done, total);
+      }
+    });
+
+    // Wait briefly for audio fetches (ignore failures gracefully)
+    await audioPromise.catch(() => {});
+
+    // Restore persisted mute preference
+    this.audioController.setMuted(this.saveManager.isMuted());
+
+    // Instantiate core game controllers & stadium
+    this.fieldController = new FieldController(this.sceneData);
+    this.gameCamera = new FollowCamera(this);
+    this.stadium = new StadiumEnvironment(this);
+    this.levelController = new LevelController(this);
+
+    // Instantiate UI panels
+    this.panelTitle = new UIPanelTitle(this);
+    this.panelTV = new UIPanelTV(this);
+    this.panelGame = new UiPanelGame(this);
+    this.uiPanelGame = this.panelGame;
+    this.panels = {
+      [PanelIds.Title]: this.panelTitle,
+      [PanelIds.Tv]: this.panelTV,
+      [PanelIds.Game]: this.panelGame,
+    };
+
+    // Start campaign at Title -> Level1
+    this._current_level = GameLevel.Level1;
+    this._current_repeat_reason = RepeatReason.None;
+    this.levelController.CurrentDifficulty = Difficulty.Easy;
+    this.changeCurrentPanel(PanelIds.Title);
+
+    this._bindInputs();
+    this._installDebugHandle();
+    this._startLoop();
+  }
+
+  _clientToStage(clientX, clientY) {
+    const rect = this.stage.getBoundingClientRect();
+    if (!rect.width || !rect.height) {
+      return { x: CANVAS_WIDTH * 0.5, y: CANVAS_HEIGHT * 0.5 };
+    }
+    return {
+      x: ((clientX - rect.left) / rect.width) * CANVAS_WIDTH,
+      y: ((clientY - rect.top) / rect.height) * CANVAS_HEIGHT,
+    };
+  }
+
+  _bindInputs() {
+    const stage = this.stage;
+
+    stage.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+    });
+
+    // Mouse events
+    stage.addEventListener('mousedown', (e) => {
+      if (performance.now() < this._ignoreMouseUntil) return;
+      if (e.button !== 0 && e.button !== 2) return;
+      e.preventDefault();
+      this.audioController.unlock();
+
+      const pos = this._clientToStage(e.clientX, e.clientY);
+      const isRightOrShift = e.button === 2 || Boolean(e.shiftKey);
+      this.inputState.pointerPos = pos;
+      this.inputState.isPointerDown = true;
+      this.inputState.isRightOrShift = isRightOrShift;
+
+      if (this.currentPanel && this.currentPanel.onTouchBegin) {
+        this.currentPanel.onTouchBegin(pos, isRightOrShift);
+      }
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (performance.now() < this._ignoreMouseUntil) return;
+      const pos = this._clientToStage(e.clientX, e.clientY);
+      this.inputState.pointerPos = pos;
+      if (this.inputState.isPointerDown && this.currentPanel && this.currentPanel.onTouchHold) {
+        this.currentPanel.onTouchHold(pos);
+      }
+    });
+
+    window.addEventListener('mouseup', (e) => {
+      if (performance.now() < this._ignoreMouseUntil) return;
+      if (!this.inputState.isPointerDown) return;
+      const pos = this._clientToStage(e.clientX, e.clientY);
+      this.inputState.pointerPos = pos;
+      this.inputState.isPointerDown = false;
+      this.inputState.isRightOrShift = false;
+      if (this.currentPanel && this.currentPanel.onTouchEnd) {
+        this.currentPanel.onTouchEnd();
+      }
+    });
+
+    // Touch events (single active touch)
+    stage.addEventListener(
+      'touchstart',
+      (e) => {
+        e.preventDefault();
+        this._ignoreMouseUntil = performance.now() + 500;
+        this.audioController.unlock();
+
+        if (this._activeTouchId !== null || e.changedTouches.length === 0) return;
+        const t = e.changedTouches[0];
+        this._activeTouchId = t.identifier;
+        const pos = this._clientToStage(t.clientX, t.clientY);
+        this.inputState.pointerPos = pos;
+        this.inputState.isPointerDown = true;
+        this.inputState.isRightOrShift = false;
+
+        if (this.currentPanel && this.currentPanel.onTouchBegin) {
+          this.currentPanel.onTouchBegin(pos, false);
+        }
+      },
+      { passive: false }
+    );
+
+    stage.addEventListener(
+      'touchmove',
+      (e) => {
+        e.preventDefault();
+        this._ignoreMouseUntil = performance.now() + 500;
+        if (this._activeTouchId === null) return;
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          if (t.identifier === this._activeTouchId) {
+            const pos = this._clientToStage(t.clientX, t.clientY);
+            this.inputState.pointerPos = pos;
+            if (this.currentPanel && this.currentPanel.onTouchHold) {
+              this.currentPanel.onTouchHold(pos);
+            }
+            break;
+          }
+        }
+      },
+      { passive: false }
+    );
+
+    const endTouch = (e) => {
+      e.preventDefault();
+      this._ignoreMouseUntil = performance.now() + 500;
+      if (this._activeTouchId === null) return;
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        if (t.identifier === this._activeTouchId) {
+          this._activeTouchId = null;
+          this.inputState.isPointerDown = false;
+          this.inputState.isRightOrShift = false;
+          if (this.currentPanel && this.currentPanel.onTouchEnd) {
+            this.currentPanel.onTouchEnd();
+          }
+          break;
+        }
+      }
+    };
+    stage.addEventListener('touchend', endTouch, { passive: false });
+    stage.addEventListener('touchcancel', endTouch, { passive: false });
+
+    // Keyboard events
+    window.addEventListener('keydown', (e) => {
+      const code = e.code;
+      const keyLower = (e.key || '').toLowerCase();
+
+      if (
+        code === 'Space' ||
+        code === 'ArrowUp' ||
+        code === 'ArrowDown' ||
+        code === 'ArrowLeft' ||
+        code === 'ArrowRight'
+      ) {
+        e.preventDefault();
+      }
+
+      this.audioController.unlock();
+
+      if (!e.repeat) {
+        this.inputState.justPressedKeys.add(keyLower);
+      }
+      this.inputState.keysDown.add(keyLower);
+
+      if (e.repeat) return;
+
+      // Global mute toggle
+      if (keyLower === 'm') {
+        const nextMuted = !this.audioController.isMuted();
+        this.audioController.setMuted(nextMuted);
+        this.saveManager.setMuted(nextMuted);
+        return;
+      }
+
+      if (this.currentPanelId === PanelIds.Game) {
+        if (code === 'Space' || keyLower === 'p' || code === 'Escape') {
+          this.levelController.notify_pause_button_toggled();
+          return;
+        }
+        if (keyLower === 'r') {
+          this.levelController.StartLevel(StartMode.Sequence);
+          return;
+        }
+        if (keyLower >= '1' && keyLower <= '5') {
+          const idx = Number(keyLower) - 1;
+          const lc = this.levelController;
+          if (
+            lc.m_currentMode === LevelControllerMode.Timeout &&
+            lc.m_playerTeamFootballers &&
+            idx < lc.m_playerTeamFootballers.length
+          ) {
+            lc.m_timeoutSelectedFootballer = lc.m_playerTeamFootballers[idx];
+          }
+          return;
+        }
+      } else if (this.currentPanel && this.currentPanel.onKeyDown) {
+        if (code === 'Space' || code === 'Enter') {
+          this.currentPanel.onKeyDown(code);
+        }
+      }
+    });
+
+    window.addEventListener('keyup', (e) => {
+      const keyLower = (e.key || '').toLowerCase();
+      this.inputState.keysDown.delete(keyLower);
+    });
+
+    window.addEventListener('blur', () => {
+      this.inputState.keysDown.clear();
+      this.inputState.justPressedKeys.clear();
+      if (this.inputState.isPointerDown) {
+        this.inputState.isPointerDown = false;
+        this.inputState.isRightOrShift = false;
+        this._activeTouchId = null;
+        if (this.currentPanel && this.currentPanel.onTouchEnd) {
+          this.currentPanel.onTouchEnd();
+        }
+      }
+    });
+  }
+
+  _startLoop() {
+    if (this._running) return;
+    this._running = true;
+    this._lastFrameTime = performance.now();
+    this._accumulator = 0;
+
+    const tick = (now) => {
+      if (!this._running) return;
+      const frameDt = Math.min(0.1, Math.max(0, (now - this._lastFrameTime) / 1000));
+      this._lastFrameTime = now;
+      this._accumulator += frameDt;
+
+      let steps = 0;
+      while (this._accumulator >= FIXED_DT && steps < 6) {
+        this._fixedUpdate();
+        this._accumulator -= FIXED_DT;
+        steps += 1;
+      }
+
+      this._render();
+      this._rafId = window.requestAnimationFrame(tick);
+    };
+
+    this._rafId = window.requestAnimationFrame(tick);
+  }
+
+  _fixedUpdate() {
+    Util.dt_scale = 1.0;
+    this.tweenManager.update(FIXED_DT);
+    if (this.currentPanel && this.currentPanel.fixedUpdate) {
+      this.currentPanel.fixedUpdate();
+    }
+    this.inputState.justPressedKeys.clear();
+  }
+
+  _render() {
+    if (this.currentPanel && this.currentPanel.render3D) {
+      this.currentPanel.render3D(this.renderer);
+    }
+    this.hud.clear();
+    if (this.currentPanel && this.currentPanel.renderHud) {
+      this.currentPanel.renderHud(this.hud);
+    }
+  }
+
+  _installDebugHandle() {
+    const app = this;
+
+    const getBallWorldPos = () => {
+      const lc = app.levelController;
+      if (!lc) return null;
+      if (lc.m_looseBalls && lc.m_looseBalls.length > 0) {
+        const b = lc.m_looseBalls[0];
+        const p = b.pos || b.position;
+        if (p) return { x: p.x, y: p.y, z: p.z || 0 };
+      }
+      const carrier =
+        (lc.m_playerTeamFootballersWithBall && lc.m_playerTeamFootballersWithBall[0]) ||
+        (lc.m_enemyTeamFootballersWithBall && lc.m_enemyTeamFootballersWithBall[0]);
+      if (carrier) {
+        const p = carrier.pos || carrier.position;
+        if (p) return { x: p.x, y: p.y, z: p.z || 0 };
+      }
+      return null;
+    };
+
+    window.__GAME_DEBUG__ = {
+      getState() {
+        const lc = app.levelController;
+        const camPos = app.gameCamera?.GetCurrentPosition
+          ? app.gameCamera.GetCurrentPosition()
+          : null;
+        return {
+          panel: app.currentPanelId,
+          titleState: app.panelTitle ? app.panelTitle._current_state : null,
+          tvMode: app.panelTV ? app.panelTV._current_mode : null,
+          level: app._current_level,
+          repeatReason: app._current_repeat_reason,
+          difficulty: lc ? lc.CurrentDifficulty : null,
+          mode: lc ? lc.m_currentMode : null,
+          playerScore: lc ? lc._player_team_score : 0,
+          enemyScore: lc ? lc._enemy_team_score : 0,
+          quarter: lc ? lc._quarter_display : null,
+          timeFormatted: lc && lc.get_time_remaining_formatted
+            ? lc.get_time_remaining_formatted()
+            : '0:00:00',
+          timeRemainingMs: lc
+            ? lc._time_remaining_ms ?? lc.timeRemainingMs ?? 0
+            : 0,
+          pausedFlags: app.pauseHelper._flags,
+          muted: app.audioController.isMuted(),
+          playerCount: lc?.m_playerTeamFootballers?.length || 0,
+          enemyCount: lc?.m_enemyTeamFootballers?.length || 0,
+          looseBallCount: lc?.m_looseBalls?.length || 0,
+          playerWithBall: lc?.m_playerTeamFootballersWithBall?.length || 0,
+          enemyWithBall: lc?.m_enemyTeamFootballersWithBall?.length || 0,
+          ballPos: getBallWorldPos(),
+          cameraPos: camPos ? { x: camPos.x, y: camPos.y, z: camPos.z } : null,
+          loadedImages: app.assetLoader.getLoadedCount(),
+          failedImages: app.assetLoader.getFailedPaths(),
+          saveStats: app.saveManager.getStats(),
+        };
+      },
+
+      skipToTitleLoop() {
+        if (app.currentPanelId !== PanelIds.Title) {
+          app.changeCurrentPanel(PanelIds.Title);
+        }
+        app.panelTitle.skipToLoop();
+      },
+
+      skipToTV(level = GameLevel.Level1, repeatReason = RepeatReason.None) {
+        app._current_level = GameLevel[level] || level || GameLevel.Level1;
+        app._current_repeat_reason =
+          RepeatReason[repeatReason] || repeatReason || RepeatReason.None;
+        app.changeCurrentPanel(PanelIds.Tv);
+      },
+
+      startLevel(levelNum = 1, immediate = true) {
+        const n = Number(levelNum) || 1;
+        if (n <= 1) {
+          app._current_level = GameLevel.Level1;
+          app.levelController.CurrentDifficulty = Difficulty.Easy;
+        } else if (n === 2) {
+          app._current_level = GameLevel.Level2;
+          app.levelController.CurrentDifficulty = Difficulty.Normal;
+        } else {
+          app._current_level = GameLevel.Level3;
+          app.levelController.CurrentDifficulty = Difficulty.Hard;
+        }
+        app._current_repeat_reason = RepeatReason.None;
+        app.changeCurrentPanel(PanelIds.Game);
+        app.levelController.StartLevel(
+          immediate ? StartMode.Immediate : StartMode.Sequence
+        );
+      },
+
+      enterTimeout() {
+        const lc = app.levelController;
+        if (!lc || app.currentPanelId !== PanelIds.Game) return;
+        if (lc.m_currentMode === LevelControllerMode.GamePlay) {
+          lc.notify_pause_button_toggled();
+        }
+      },
+
+      exitTimeout() {
+        const lc = app.levelController;
+        if (!lc || app.currentPanelId !== PanelIds.Game) return;
+        if (lc.m_currentMode === LevelControllerMode.Timeout) {
+          lc.notify_pause_button_toggled();
+        }
+      },
+
+      givePlayerBall(idx = 0) {
+        const lc = app.levelController;
+        if (!lc || !lc.m_playerTeamFootballers || lc.m_playerTeamFootballers.length === 0) {
+          return false;
+        }
+        const i = Math.max(0, Math.min(lc.m_playerTeamFootballers.length - 1, idx));
+        const target = lc.m_playerTeamFootballers[i];
+
+        // Clear any existing ball holders and loose balls
+        const all = [
+          ...(lc.m_playerTeamFootballers || []),
+          ...(lc.m_enemyTeamFootballers || []),
+        ];
+        for (const f of all) {
+          if (f.has_ball) f.has_ball = false;
+          if (f.m_hasBall) f.m_hasBall = false;
+          if (typeof f.SetHasBall === 'function') f.SetHasBall(false);
+        }
+        if (lc.m_playerTeamFootballersWithBall) lc.m_playerTeamFootballersWithBall.length = 0;
+        if (lc.m_enemyTeamFootballersWithBall) lc.m_enemyTeamFootballersWithBall.length = 0;
+        if (lc.m_looseBalls) lc.m_looseBalls.length = 0;
+
+        if (typeof target.SetHasBall === 'function') {
+          target.SetHasBall(true);
+        } else {
+          target.has_ball = true;
+          target.m_hasBall = true;
+        }
+        if (lc.m_playerTeamFootballersWithBall) {
+          lc.m_playerTeamFootballersWithBall.push(target);
+        }
+        return true;
+      },
+
+      triggerGoal(forTeam = 'player') {
+        const lc = app.levelController;
+        if (!lc || app.currentPanelId !== PanelIds.Game) return;
+        if (forTeam === 'player') {
+          // Player scores on enemy goal (right side)
+          const pt = app.sceneData.field?.rightGoalLineTop || [1180, -360, 0];
+          lc.enemy_goal_score({ x: pt[0], y: -360, z: 0 });
+        } else {
+          // Enemy scores on player goal (left side)
+          const pt = app.sceneData.field?.leftGoalLineTop || [-1180, -360, 0];
+          lc.player_goal_score({ x: pt[0], y: -360, z: 0 });
+        }
+      },
+
+      triggerTimeoutEnd() {
+        const lc = app.levelController;
+        if (!lc || app.currentPanelId !== PanelIds.Game) return;
+        if (typeof lc.set_time_remaining_seconds === 'function') {
+          lc.set_time_remaining_seconds(0);
+        } else if ('_time_remaining_ms' in lc) {
+          lc._time_remaining_ms = 0;
+        } else if ('timeRemainingMs' in lc) {
+          lc.timeRemainingMs = 0;
+        }
+      },
+
+      getWorldToScreen(pos) {
+        if (app.currentPanelId === PanelIds.Game && app.gameCamera) {
+          app.gameCamera.applyToRenderer(app.renderer);
+        }
+        return app.renderer.worldToScreen(pos, CANVAS_WIDTH, CANVAS_HEIGHT);
+      },
+    };
+  }
+}
+
+const mainApp = new MainApp();
+window.__MNM_APP__ = mainApp;
+mainApp.boot().catch((err) => {
+  console.error('Failed to boot Monday Night Monsters:', err);
+});
+
+export default mainApp;
