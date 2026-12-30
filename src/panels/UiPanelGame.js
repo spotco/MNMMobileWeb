@@ -418,10 +418,14 @@ export class UiPanelGame {
       baseline: 'middle',
     });
 
-    // 6. Top-right Pause / Timeout button
+    // 6. Top-right Play / Pause indicator button
+    // Shows triangle play icon while match is playing; switches to pause icon when paused/timeout
     if (this._pauseIconAlpha > 0.002) {
+      const iconPath = isTimeout
+        ? 'img/Sprites/_UI/pause_icon.png'
+        : 'img/Sprites/_UI/play_icon.png';
       hud.drawImage(
-        'img/Sprites/_UI/pause_icon.png',
+        iconPath,
         this._pauseCenter.x,
         this._pauseCenter.y,
         this._pauseSize,

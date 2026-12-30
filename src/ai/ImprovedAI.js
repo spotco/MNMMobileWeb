@@ -424,8 +424,8 @@ export class ImprovedAIController {
       if (safetyEntry) {
         const safetyTarget = clampToBounds(
           {
-            x: Util.clamp(blueCarrier.pos.x - 420, -1040, 140),
-            y: Util.clamp(Util.lerp(GOAL_CENTER_Y, blueCarrier.pos.y, 0.4), -610, -110),
+            x: Util.clamp(blueCarrier.pos.x - 280, -760, 320),
+            y: Util.clamp(Util.lerp(GOAL_CENTER_Y, blueCarrier.pos.y, 0.45), -610, -110),
           },
           safeBounds
         );
@@ -495,9 +495,9 @@ export class ImprovedAIController {
       const guardEntry = this._pickDeepestBlue(eligible, true);
       if (guardEntry) {
         const guardX = Util.clamp(
-          -1080 + Math.max(0, (redCarrier.pos.x + 1180) * 0.045),
-          -1080,
-          -990
+          -900 + Math.max(0, (redCarrier.pos.x + 1180) * 0.22),
+          -900,
+          -560
         );
         const tLine =
           Math.abs(redCarrier.pos.x - LEFT_GOAL_X) > 1
@@ -505,8 +505,8 @@ export class ImprovedAIController {
             : 0.2;
         const guardY = Util.clamp(
           Util.lerp(GOAL_CENTER_Y, redCarrier.pos.y, 0.55 + tLine * 0.25),
-          -530,
-          -190
+          -540,
+          -180
         );
         targets.set(guardEntry.f, {
           target: clampToBounds({ x: guardX, y: guardY }, safeBounds),
@@ -657,8 +657,8 @@ export class ImprovedAIController {
       if (guardEntry) {
         const guardTarget = clampToBounds(
           {
-            x: -1060,
-            y: Util.clamp(Util.lerp(GOAL_CENTER_Y, ballPos.y, 0.55), -530, -190),
+            x: Util.clamp(-880 + Math.max(0, (ballPos.x + 1180) * 0.22), -880, -540),
+            y: Util.clamp(Util.lerp(GOAL_CENTER_Y, ballPos.y, 0.55), -540, -180),
           },
           safeBounds
         );
@@ -902,7 +902,7 @@ export class ImprovedAIController {
           }
         }
         plans.set(kf, {
-          target: { x: 1135, y: Util.clamp(kf.pos.y, -520, -200) },
+          target: { x: 960, y: Util.clamp(kf.pos.y, -520, -200) },
           role: 'KeeperDistribute',
           deadzone: 20,
           evadeBlues: false,
@@ -910,7 +910,7 @@ export class ImprovedAIController {
       } else {
         const goalCenter = { x: RIGHT_GOAL_X, y: GOAL_CENTER_Y };
         const ballDistToGoal = dist2D(ballPos, goalCenter);
-        const fetchRange = 360 + cfg.tier * 50;
+        const fetchRange = 460 + cfg.tier * 60;
 
         if (looseBall && ballDistToGoal <= fetchRange) {
           keeperIntercepting = true;
@@ -930,11 +930,15 @@ export class ImprovedAIController {
             evadeBlues: false,
           });
         } else {
-          const gx = Util.clamp(1165 - Math.max(0, (RIGHT_GOAL_X - ballPos.x) * 0.025), 1120, 1175);
+          const gx = Util.clamp(
+            920 - Math.max(0, (RIGHT_GOAL_X - ballPos.x) * 0.22),
+            560,
+            920
+          );
           let gy = Util.clamp(Util.lerp(GOAL_CENTER_Y, ballPos.y, 0.72), -540, -180);
 
-          if (looseBall && ballVel.x > 1.0 && ballPos.x < 1140) {
-            const tHit = (1140 - ballPos.x) / ballVel.x;
+          if (looseBall && ballVel.x > 1.0 && ballPos.x < gx) {
+            const tHit = (gx - ballPos.x) / ballVel.x;
             if (tHit > 0 && tHit < 100) {
               const predY = Util.clamp(ballPos.y + ballVel.y * tHit, -540, -180);
               gy = Util.lerp(gy, predY, cfg.goaliePredictFactor);
@@ -1093,7 +1097,7 @@ export class ImprovedAIController {
 
         if (targetBlue) {
           claimedBlues.add(targetBlue);
-          const goalAnchor = { x: RIGHT_GOAL_X - 180, y: GOAL_CENTER_Y };
+          const goalAnchor = { x: RIGHT_GOAL_X - 320, y: GOAL_CENTER_Y };
           const lanePoint = {
             x: Util.lerp(targetBlue.pos.x, blueCarrier.pos.x, 0.28),
             y: Util.lerp(targetBlue.pos.y, blueCarrier.pos.y, 0.28),
@@ -1118,7 +1122,7 @@ export class ImprovedAIController {
         } else {
           const coverPos = clampToBounds(
             {
-              x: Util.clamp(blueCarrier.pos.x + 300, -200, 960),
+              x: Util.clamp(blueCarrier.pos.x + 240, -280, 820),
               y: i % 2 === 0 ? -210 : -510,
             },
             safeMinBounds
@@ -1202,10 +1206,10 @@ export class ImprovedAIController {
       for (let i = 0; i < others.length; i++) {
         const e = others[i];
         if (i === 0) {
-          // One defensive cover player between ball and Red goal
+          // One defensive cover player between ball and Red goal (pushed closer into active midfield)
           const coverPos = clampToBounds(
             {
-              x: Util.clamp(Util.lerp(ballPos.x, RIGHT_GOAL_X - 180, 0.55), -150, 960),
+              x: Util.clamp(Util.lerp(ballPos.x, RIGHT_GOAL_X - 360, 0.42), -260, 780),
               y: Util.clamp(Util.lerp(GOAL_CENTER_Y, ballPos.y, 0.5), -560, -160),
             },
             safeMinBounds

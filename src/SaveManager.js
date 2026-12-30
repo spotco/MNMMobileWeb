@@ -6,7 +6,8 @@ const DEFAULT_SAVE = Object.freeze({
   totalGoalsScored: 0,
   totalGoalsConceded: 0,
   muted: false,
-  improvedAI: false,
+  improvedAI: true,
+  improvedAIUserSet: false,
 });
 
 export class SaveManager {
@@ -21,6 +22,7 @@ export class SaveManager {
       if (raw) {
         const parsed = JSON.parse(raw);
         if (parsed && typeof parsed === 'object') {
+          const userSet = Boolean(parsed.improvedAIUserSet);
           this._data = {
             highestLevelReached: Number.isFinite(parsed.highestLevelReached)
               ? Math.max(1, Math.floor(parsed.highestLevelReached))
@@ -35,7 +37,8 @@ export class SaveManager {
               ? Math.max(0, Math.floor(parsed.totalGoalsConceded))
               : DEFAULT_SAVE.totalGoalsConceded,
             muted: Boolean(parsed.muted),
-            improvedAI: Boolean(parsed.improvedAI),
+            improvedAI: userSet ? Boolean(parsed.improvedAI) : DEFAULT_SAVE.improvedAI,
+            improvedAIUserSet: userSet,
           };
         }
       }
@@ -86,6 +89,7 @@ export class SaveManager {
 
   setImprovedAI(bool) {
     this._data.improvedAI = Boolean(bool);
+    this._data.improvedAIUserSet = true;
     this.save();
   }
 

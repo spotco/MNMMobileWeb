@@ -58,6 +58,7 @@ const EXTRA_PRELOAD_IMAGES = [
   'img/Sprites/_UI/move_arrow_cross.png',
   'img/Sprites/_UI/move_arrow_dot.png',
   'img/Sprites/_UI/pause_icon.png',
+  'img/Sprites/_UI/play_icon.png',
   'img/Sprites/_tv/dialogue_back.png',
   'img/Sprites/_tv/ske_head_left.png',
   'img/Sprites/_tv/ske_head_left_jaw.png',
@@ -91,7 +92,7 @@ export class MainApp {
         (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
     );
     this._helpModalOpen = false;
-    this._improvedAI = false;
+    this._improvedAI = true;
     this._uiMutedState = null;
     this._uiImprovedAIState = null;
     this._uiRestartVisible = null;

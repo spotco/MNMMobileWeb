@@ -808,9 +808,9 @@
       </svg>
     </button>
     <button id="btn-help" type="button" aria-label="How to Play" aria-pressed="false" title="How to Play (?)">?</button>
-    <button id="btn-ai-mode" type="button" aria-label="Toggle AI Mode" aria-pressed="false" title="Toggle Improved AI (I)">
+    <button id="btn-ai-mode" class="is-improved" type="button" aria-label="Toggle AI Mode" aria-pressed="true" title="Toggle Improved AI (I)">
       <span class="ai-dot" aria-hidden="true"></span>
-      <span class="ai-label">AI: CLASSIC</span>
+      <span class="ai-label">AI: IMPROVED</span>
     </button>
     <button id="btn-restart" type="button" aria-label="Restart Match" title="Restart Match (R)" hidden>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -845,7 +845,7 @@
           <strong>AI MODE (Key: I)</strong>
           <span>Smarter Blue teammates (overridden by your commands) &amp; level-scaled Red enemies Q1&ndash;Q4.</span>
         </div>
-        <button id="btn-help-ai-toggle" type="button" aria-pressed="false">CLASSIC AI</button>
+        <button id="btn-help-ai-toggle" class="is-improved" type="button" aria-pressed="true">IMPROVED AI</button>
       </div>
       <button id="btn-help-play" type="button">GOT IT &mdash; PLAY!</button>
     </div>
