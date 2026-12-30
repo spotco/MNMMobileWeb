@@ -22,6 +22,11 @@ const CHARACTER_LAYER_BASE = 150000;
 const SHADOW_ORDER = 500;
 const SHADOW_SPRITE = 'img/Data/blob_shadow.png';
 const AIM_RETICLE_SPRITE = 'img/Sprites/_UI/aim_reticle.png';
+const MAX_BUMP_SPEED = 5.5;
+const MIN_BUMP_SPEED = 2.0;
+const FACING_FLIP_COOLDOWN_TICKS = 12;
+const PLAYABLE_PAD_X = 60;
+const PLAYABLE_PAD_Y = 30;
 
 let __alloct = 0;
 
@@ -45,6 +50,7 @@ export class GenericFootballer {
     this._sortingOrder = CHARACTER_LAYER_BASE;
 
     this._facingSign = 1;
+    this._facingFlipCooldown = 0;
     this._hopY = 0;
 
     this._animator = null;
@@ -83,6 +89,8 @@ export class GenericFootballer {
     this._is_timeout = false;
     this._playerCommandHoldCt = 0;
     this._aiVel = { x: 0, y: 0 };
+    this._aiSettled = false;
+    this._facingFlipCooldown = 0;
     this._last_pos = { x: this.pos.x, y: this.pos.y };
     this._calc_vel = { x: 0, y: 0 };
 
@@ -110,6 +118,69 @@ export class GenericFootballer {
 
   force_facing_direction(to_right) {
     this._facingSign = to_right ? 1 : -1;
+    this._facingFlipCooldown = 0;
+  }
+
+  set_facing_smooth(sign, force = false) {
+    const nextSign = sign >= 0 ? 1 : -1;
+    if (nextSign === this._facingSign) return;
+    if (!force && this._facingFlipCooldown > 0) return;
+    this._facingSign = nextSign;
+    this._facingFlipCooldown = FACING_FLIP_COOLDOWN_TICKS;
+  }
+
+  sync_last_pos() {
+    this._last_pos.x = this.pos.x;
+    this._last_pos.y = this.pos.y;
+    this._calc_vel.x = 0;
+    this._calc_vel.y = 0;
+  }
+
+  _getPlayableBounds(lc) {
+    const gb = lc?.m_gameBounds || {
+      minX: -1617,
+      maxX: 1614,
+      minY: -775,
+      maxY: 62,
+    };
+    const mb = lc?.m_minGameBounds || {
+      minX: -1283,
+      maxX: 1228,
+      minY: -733,
+      maxY: 1,
+    };
+    return {
+      minX: Math.max(gb.minX, mb.minX - PLAYABLE_PAD_X),
+      maxX: Math.min(gb.maxX, mb.maxX + PLAYABLE_PAD_X),
+      minY: Math.max(gb.minY, mb.minY - PLAYABLE_PAD_Y),
+      maxY: Math.min(gb.maxY, mb.maxY + PLAYABLE_PAD_Y),
+    };
+  }
+
+  _containStunnedInBounds(lc) {
+    const pb = this._getPlayableBounds(lc);
+    if (this.pos.x < pb.minX) {
+      this.pos.x = pb.minX;
+      if (this._stunned_vel.x < 0) this._stunned_vel.x = -this._stunned_vel.x * 0.45;
+    } else if (this.pos.x > pb.maxX) {
+      this.pos.x = pb.maxX;
+      if (this._stunned_vel.x > 0) this._stunned_vel.x = -this._stunned_vel.x * 0.45;
+    }
+    if (this.pos.y < pb.minY) {
+      this.pos.y = pb.minY;
+      if (this._stunned_vel.y < 0) this._stunned_vel.y = -this._stunned_vel.y * 0.45;
+    } else if (this.pos.y > pb.maxY) {
+      this.pos.y = pb.maxY;
+      if (this._stunned_vel.y > 0) this._stunned_vel.y = -this._stunned_vel.y * 0.45;
+    }
+  }
+
+  _clampInPlayableBounds(lc) {
+    const pb = this._getPlayableBounds(lc);
+    if (this.pos.x < pb.minX) this.pos.x = pb.minX;
+    else if (this.pos.x > pb.maxX) this.pos.x = pb.maxX;
+    if (this.pos.y < pb.minY) this.pos.y = pb.minY;
+    else if (this.pos.y > pb.maxY) this.pos.y = pb.maxY;
   }
 
   sim_update_image() {
@@ -125,7 +196,7 @@ export class GenericFootballer {
       }
     } else {
       const velMag = Math.hypot(this._calc_vel.x, this._calc_vel.y);
-      if (velMag > 0.0) {
+      if (velMag > 0.25) {
         this._animator.play_anim(FootballerAnimResource.ANIM_RUN);
       } else {
         this._animator.play_anim(FootballerAnimResource.ANIM_IDLE);
@@ -185,6 +256,9 @@ export class GenericFootballer {
   }
 
   sim_update() {
+    if (this._facingFlipCooldown > 0) {
+      this._facingFlipCooldown = Math.max(0, this._facingFlipCooldown - Util.dt_scale);
+    }
     this.sim_update_image();
     const lc = this.main.levelController;
     if (lc && lc.get_footballer_team(this) === Team.PlayerTeam) {
@@ -192,16 +266,21 @@ export class GenericFootballer {
     } else {
       this._enemyteam_sim_update();
     }
+    if (lc) {
+      this._clampInPlayableBounds(lc);
+    }
     this._update_calculated_velocity();
     this.sim_update_bump();
   }
 
   _enemyteam_sim_update() {
+    const lc = this.main.levelController;
     if (this._current_mode === GenericFootballerMode.Stunned) {
       this._stunned_vel.x = Util.drpt(this._stunned_vel.x, 0, 0.01);
       this._stunned_vel.y = Util.drpt(this._stunned_vel.y, 0, 0.01);
       this.pos.x += this._stunned_vel.x * Util.dt_scale;
       this.pos.y += this._stunned_vel.y * Util.dt_scale;
+      if (lc) this._containStunnedInBounds(lc);
       this._stunned_mode_ct -= Util.dt_scale;
       if (this._stunned_mode_ct <= 0) {
         this._current_mode = GenericFootballerMode.Idle;
@@ -210,10 +289,10 @@ export class GenericFootballer {
 
     if (this.bot && this.bot.Steering) {
       const vx = this.bot.Steering.CurrentVelocity.x;
-      if (vx > 0.0) {
-        this._facingSign = 1;
-      } else if (vx < 0.0) {
-        this._facingSign = -1;
+      if (vx > 32.0) {
+        this.set_facing_smooth(1);
+      } else if (vx < -32.0) {
+        this.set_facing_smooth(-1);
       }
     }
   }
@@ -272,6 +351,7 @@ export class GenericFootballer {
       this._stunned_vel.y = Util.drpt(this._stunned_vel.y, 0, 0.01);
       this.pos.x += this._stunned_vel.x * Util.dt_scale;
       this.pos.y += this._stunned_vel.y * Util.dt_scale;
+      this._containStunnedInBounds(lc);
       this._stunned_mode_ct -= Util.dt_scale;
       if (this._stunned_mode_ct <= 0) {
         this._current_mode = this._has_command_move_to_point
@@ -382,9 +462,9 @@ export class GenericFootballer {
       } else {
         this._facingSign = lc._control_manager._scroll_avg_vel.x >= 0 ? 1 : -1;
       }
-    } else if (this.pos.x > lastX) {
+    } else if (this.pos.x - lastX > 0.25) {
       this._facingSign = 1;
-    } else if (this.pos.x < lastX) {
+    } else if (this.pos.x - lastX < -0.25) {
       this._facingSign = -1;
     }
   }
@@ -508,18 +588,24 @@ export class GenericFootballer {
       }
 
       let vel = { x: velIn.x, y: velIn.y, z: 0 };
-      if (Math.hypot(vel.x, vel.y) === 0) {
+      let velMag = Math.hypot(vel.x, vel.y);
+      if (velMag < 1e-4) {
         vel = { x: Util.randRange(-1, 1), y: Util.randRange(-1, 1), z: 0 };
+        velMag = Math.hypot(vel.x, vel.y) || 1;
       }
-      let testct = 0;
-      while (Math.hypot(vel.x, vel.y) < 2.0 && testct < 20) {
-        vel.x *= 1.1;
-        vel.y *= 1.1;
-        testct++;
+      if (velMag < MIN_BUMP_SPEED) {
+        const s = MIN_BUMP_SPEED / velMag;
+        vel.x *= s;
+        vel.y *= s;
+      } else if (velMag > MAX_BUMP_SPEED) {
+        const s = MAX_BUMP_SPEED / velMag;
+        vel.x *= s;
+        vel.y *= s;
       }
       vel = Util.vecRotateRad(vel, Util.randRange(-1.0, 1.0));
 
-      this._cannot_stun_ct = Util.randRange(30, 100);
+      // Keep immunity strictly longer than stun duration (55) to prevent instant re-stun chains
+      this._cannot_stun_ct = Util.randRange(75, 115);
       lc.blood_anim_at(hit_spot, 4);
       lc.collision_particle_at(this.pos);
       this._stunned_vel = vel;

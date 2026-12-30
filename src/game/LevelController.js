@@ -333,6 +333,7 @@ export class LevelController {
       bot.footballer.pos.x = bot.HomePosition.x;
       bot.footballer.pos.y = bot.HomePosition.y;
       bot.footballer.pos.z = bot.HomePosition.z || 0;
+      bot.footballer.sync_last_pos();
       bot.footballer.force_play_animation(FootballerAnimResource.ANIM_IDLE);
       bot.footballer.force_facing_direction(bot.Team === Team.PlayerTeam);
     }

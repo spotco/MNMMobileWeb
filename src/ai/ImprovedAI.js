@@ -73,12 +73,25 @@ const BLUE_GOAL_TARGET_X = -1520;
 const BLUE_GOAL_SHOOT_X = -1540;
 
 const BLUE_MAX_SPEED_PER_TICK = 3.4;
-const BLUE_ACCEL_PER_TICK = 0.55;
+const BLUE_ACCEL_PER_TICK = 0.45;
 const BLUE_DEADZONE = 22;
-const TEAMMATE_SEP_DIST = 128;
-const CARRIER_SEP_DIST = 162;
-const HARD_MIN_TEAMMATE_DIST = 96;
-const HARD_MIN_CARRIER_DIST = 128;
+const TEAMMATE_SEP_DIST = 120;
+const CARRIER_SEP_DIST = 150;
+const HARD_MIN_TEAMMATE_DIST = 88;
+const HARD_MIN_CARRIER_DIST = 104;
+const SETTLE_HYSTERESIS = 18;
+const ROLE_SWITCH_HYSTERESIS = 85;
+const FACING_BALL_DEADBAND = 35;
+
+const URGENT_ROLES = new Set([
+  'ChaseLooseBall',
+  'PressCarrier',
+  'PressBlueCarrier',
+  'InterceptLooseBall',
+  'InterceptPass',
+  'KeeperIntercept',
+  'DribbleAttack',
+]);
 
 const BLUE_SUPPORT_LANES = [-130, -590, -360];
 const RED_SUPPORT_LANES = [-140, -580, -360, -250];
@@ -133,9 +146,46 @@ function clampToBounds(pt, b) {
   };
 }
 
-function computeTeammateSeparation(self, teammates, ownCarrier, baseDist = TEAMMATE_SEP_DIST, carrierDist = CARRIER_SEP_DIST) {
+function stepWithinBounds(pos, stepX, stepY, b, maxReturnStep = 4.0) {
+  let nx = pos.x + stepX;
+  let ny = pos.y + stepY;
+
+  if (pos.x < b.minX) {
+    nx = Math.min(b.minX, Math.max(pos.x, pos.x + Math.max(stepX, maxReturnStep)));
+  } else if (pos.x > b.maxX) {
+    nx = Math.max(b.maxX, Math.min(pos.x, pos.x + Math.min(stepX, -maxReturnStep)));
+  } else {
+    nx = Util.clamp(nx, b.minX, b.maxX);
+  }
+
+  if (pos.y < b.minY) {
+    ny = Math.min(b.minY, Math.max(pos.y, pos.y + Math.max(stepY, maxReturnStep)));
+  } else if (pos.y > b.maxY) {
+    ny = Math.max(b.maxY, Math.min(pos.y, pos.y + Math.min(stepY, -maxReturnStep)));
+  } else {
+    ny = Util.clamp(ny, b.minY, b.maxY);
+  }
+
+  return { x: nx, y: ny };
+}
+
+function computeTeammateSeparation(
+  self,
+  teammates,
+  ownCarrier,
+  target = null,
+  safeBounds = null,
+  baseDist = TEAMMATE_SEP_DIST,
+  carrierDist = CARRIER_SEP_DIST
+) {
   let sx = 0;
   let sy = 0;
+  const toTargetX = target ? target.x - self.pos.x : 0;
+  const toTargetY = target ? target.y - self.pos.y : 0;
+  const toTargetLen = Math.hypot(toTargetX, toTargetY);
+  const tDirX = toTargetLen > 1 ? toTargetX / toTargetLen : 0;
+  const tDirY = toTargetLen > 1 ? toTargetY / toTargetLen : 0;
+
   for (let i = 0; i < teammates.length; i++) {
     const mate = teammates[i];
     if (!mate || mate === self) continue;
@@ -155,9 +205,31 @@ function computeTeammateSeparation(self, teammates, ownCarrier, baseDist = TEAMM
         ny = dy / d;
       }
       const ratio = (minReq - d) / minReq;
-      const strength = ratio * ratio * 3.8 + ratio * 1.4;
+      const strength = ratio * ratio * 2.4 + ratio * 0.9;
       sx += nx * strength;
       sy += ny * strength;
+
+      // Add consistent tangential slide when heading toward/through a teammate so we curve smoothly around
+      if (toTargetLen > 18) {
+        const blockingDot = -(nx * tDirX + ny * tDirY);
+        if (blockingDot > 0.25) {
+          let side = (self._id || 0) < (mate._id || 0) ? 1 : -1;
+          let tx = -ny * side;
+          let ty = nx * side;
+          // Prefer sliding away from a nearby wall instead of into it
+          if (safeBounds) {
+            const nearTop = self.pos.y > safeBounds.maxY - 60;
+            const nearBot = self.pos.y < safeBounds.minY + 60;
+            if ((nearTop && ty > 0) || (nearBot && ty < 0)) {
+              tx = -tx;
+              ty = -ty;
+            }
+          }
+          const slide = ratio * blockingDot * 1.1;
+          sx += tx * slide;
+          sy += ty * slide;
+        }
+      }
     }
   }
   return { x: sx, y: sy };
@@ -166,6 +238,7 @@ function computeTeammateSeparation(self, teammates, ownCarrier, baseDist = TEAMM
 function guardAgainstTeammateBump(self, stepX, stepY, teammates, ownCarrier) {
   let vx = stepX;
   let vy = stepY;
+  const smoothBand = 24;
   for (let i = 0; i < teammates.length; i++) {
     const mate = teammates[i];
     if (!mate || mate === self) continue;
@@ -173,70 +246,99 @@ function guardAgainstTeammateBump(self, stepX, stepY, teammates, ownCarrier) {
     const curDx = self.pos.x - mate.pos.x;
     const curDy = self.pos.y - mate.pos.y;
     const curD = Math.hypot(curDx, curDy);
+    if (curD >= minDist + smoothBand) continue;
 
-    const nextX = self.pos.x + vx;
-    const nextY = self.pos.y + vy;
-    const nextDx = nextX - mate.pos.x;
-    const nextDy = nextY - mate.pos.y;
+    const nx = curD > 0.001 ? curDx / curD : 1;
+    const ny = curD > 0.001 ? curDy / curD : 0;
+    const inward = vx * nx + vy * ny;
+
+    if (inward < 0) {
+      // Continuously damp inward velocity across [minDist, minDist + smoothBand] so there is zero on/off chatter
+      const blockFactor = Util.clamp((minDist + smoothBand - curD) / smoothBand, 0, 1);
+      vx -= nx * inward * blockFactor;
+      vy -= ny * inward * blockFactor;
+    }
+
+    // Hard safety cap so discrete step never penetrates inside minDist (80px collider diameter)
+    const nextDx = self.pos.x + vx - mate.pos.x;
+    const nextDy = self.pos.y + vy - mate.pos.y;
     const nextD = Math.hypot(nextDx, nextDy);
-
     if (nextD < minDist && nextD < curD) {
-      const nx = curD > 0.001 ? curDx / curD : 1;
-      const ny = curD > 0.001 ? curDy / curD : 0;
-      const inward = vx * nx + vy * ny;
-      if (inward < 0) {
-        vx -= nx * inward;
-        vy -= ny * inward;
-      }
-      if (curD < minDist * 0.92) {
-        const push = Math.min(2.2, (minDist * 0.92 - curD) * 0.15);
-        vx += nx * push;
-        vy += ny * push;
+      const remInward = vx * nx + vy * ny;
+      if (remInward < 0) {
+        vx -= nx * remInward;
+        vy -= ny * remInward;
       }
     }
   }
   return { x: vx, y: vy };
 }
 
-function pickBestOpenSpot(anchor, carrierPos, opponents, teammates, self, reservedTargets, safeBounds) {
+function pickBestOpenSpot(
+  anchor,
+  carrierPos,
+  opponents,
+  teammates,
+  self,
+  reservedTargets,
+  safeBounds,
+  prevTarget = null
+) {
   const offsetsX = [-90, 0, 90];
   const offsetsY = [-70, 0, 70];
+  const candidates = [];
+  for (let ix = 0; ix < offsetsX.length; ix++) {
+    for (let iy = 0; iy < offsetsY.length; iy++) {
+      candidates.push(
+        clampToBounds(
+          { x: anchor.x + offsetsX[ix], y: anchor.y + offsetsY[iy] },
+          safeBounds
+        )
+      );
+    }
+  }
+  if (prevTarget) {
+    candidates.push(clampToBounds(prevTarget, safeBounds));
+  }
+
   let best = clampToBounds(anchor, safeBounds);
   let bestScore = -Infinity;
 
-  for (let ix = 0; ix < offsetsX.length; ix++) {
-    for (let iy = 0; iy < offsetsY.length; iy++) {
-      const cand = clampToBounds(
-        { x: anchor.x + offsetsX[ix], y: anchor.y + offsetsY[iy] },
-        safeBounds
-      );
-      const oppDist = Math.min(nearestOpponentDist(cand, opponents), 360);
-      const passClear = carrierPos
-        ? Math.min(segmentClearance(carrierPos, cand, opponents), 220)
-        : 160;
+  for (let c = 0; c < candidates.length; c++) {
+    const cand = candidates[c];
+    const oppDist = Math.min(nearestOpponentDist(cand, opponents), 360);
+    const passClear = carrierPos
+      ? Math.min(segmentClearance(carrierPos, cand, opponents), 220)
+      : 160;
 
-      let teamPenalty = 0;
-      for (let t = 0; t < teammates.length; t++) {
-        const mate = teammates[t];
-        if (!mate || mate === self) continue;
-        const d = dist2D(cand, mate.pos);
-        if (d < 155) {
-          teamPenalty += (155 - d) * 3.5;
-        }
+    let teamPenalty = 0;
+    for (let t = 0; t < teammates.length; t++) {
+      const mate = teammates[t];
+      if (!mate || mate === self) continue;
+      const d = dist2D(cand, mate.pos);
+      if (d < 155) {
+        teamPenalty += (155 - d) * 3.5;
       }
-      for (let r = 0; r < reservedTargets.length; r++) {
-        const d = dist2D(cand, reservedTargets[r]);
-        if (d < 185) {
-          teamPenalty += (185 - d) * 2.5;
-        }
+    }
+    for (let r = 0; r < reservedTargets.length; r++) {
+      const d = dist2D(cand, reservedTargets[r]);
+      if (d < 185) {
+        teamPenalty += (185 - d) * 2.5;
       }
+    }
 
-      const anchorDrift = dist2D(cand, anchor) * 0.18;
-      const score = oppDist * 1.15 + passClear * 1.35 - teamPenalty - anchorDrift;
-      if (score > bestScore) {
-        bestScore = score;
-        best = cand;
+    const anchorDrift = dist2D(cand, anchor) * 0.22;
+    let stabilityBonus = 0;
+    if (prevTarget) {
+      const prevDist = dist2D(cand, prevTarget);
+      if (prevDist < 65) {
+        stabilityBonus = (1 - prevDist / 65) * 55;
       }
+    }
+    const score = oppDist * 1.15 + passClear * 1.35 + stabilityBonus - teamPenalty - anchorDrift;
+    if (score > bestScore) {
+      bestScore = score;
+      best = cand;
     }
   }
   return best;
@@ -250,6 +352,16 @@ export class ImprovedAIController {
     this._carrierPassTimer = 0;
     this._keeperHoldTimer = 0;
     this._lastEnemyCarrier = null;
+    this._smoothTargets = new Map();
+    this._lastBluePresser = null;
+    this._lastBlueChaser = null;
+    this._lastBlueGuard = null;
+    this._lastBlueMarkTargets = new Map();
+    this._lastRedPressers = new Set();
+    this._lastRedChaser = null;
+    this._lastRedCover = null;
+    this._lastRedMarkTargets = new Map();
+    this._keeperIntercepting = false;
     this._stats = {
       enemyPasses: 0,
       enemyShots: 0,
@@ -265,6 +377,16 @@ export class ImprovedAIController {
     this._carrierPassTimer = 0;
     this._keeperHoldTimer = 0;
     this._lastEnemyCarrier = null;
+    this._smoothTargets.clear();
+    this._lastBluePresser = null;
+    this._lastBlueChaser = null;
+    this._lastBlueGuard = null;
+    this._lastBlueMarkTargets.clear();
+    this._lastRedPressers.clear();
+    this._lastRedChaser = null;
+    this._lastRedCover = null;
+    this._lastRedMarkTargets.clear();
+    this._keeperIntercepting = false;
     this._stats = {
       enemyPasses: 0,
       enemyShots: 0,
@@ -276,12 +398,36 @@ export class ImprovedAIController {
     if (lc) {
       for (let i = 0; i < lc.m_playerTeamFootballers.length; i++) {
         const f = lc.m_playerTeamFootballers[i];
-        if (f && f._aiVel) {
-          f._aiVel.x = 0;
-          f._aiVel.y = 0;
+        if (f) {
+          if (f._aiVel) {
+            f._aiVel.x = 0;
+            f._aiVel.y = 0;
+          }
+          f._aiSettled = false;
         }
       }
+      for (let i = 0; i < lc.m_enemyTeamFootballers.length; i++) {
+        const f = lc.m_enemyTeamFootballers[i];
+        if (f) f._aiSettled = false;
+      }
     }
+  }
+
+  _smoothTargetFor(f, rawTarget, role) {
+    const prev = this._smoothTargets.get(f);
+    const alpha = URGENT_ROLES.has(role) ? 0.55 : 0.18;
+    if (!prev) {
+      const next = { x: rawTarget.x, y: rawTarget.y, role };
+      this._smoothTargets.set(f, next);
+      return next;
+    }
+    if (prev.role !== role) {
+      f._aiSettled = false;
+    }
+    prev.x = Util.lerp(prev.x, rawTarget.x, alpha);
+    prev.y = Util.lerp(prev.y, rawTarget.y, alpha);
+    prev.role = role;
+    return prev;
   }
 
   getEnemyTierConfig() {
@@ -322,6 +468,16 @@ export class ImprovedAIController {
     this._carrierPassTimer = 0;
     this._keeperHoldTimer = 0;
     this._lastEnemyCarrier = null;
+    this._smoothTargets.clear();
+    this._lastBluePresser = null;
+    this._lastBlueChaser = null;
+    this._lastBlueGuard = null;
+    this._lastBlueMarkTargets.clear();
+    this._lastRedPressers.clear();
+    this._lastRedChaser = null;
+    this._lastRedCover = null;
+    this._lastRedMarkTargets.clear();
+    this._keeperIntercepting = false;
   }
 
   getTelemetry() {
@@ -389,10 +545,12 @@ export class ImprovedAIController {
       if (
         f._current_mode === GenericFootballerMode.Stunned ||
         f._current_mode === GenericFootballerMode.MoveBackIntoBounds ||
-        f._current_mode === GenericFootballerMode.CatchWait
+        f._current_mode === GenericFootballerMode.CatchWait ||
+        !Util.boxContainsPoint(lc.m_gameBounds, f.pos)
       ) {
         f._aiVel.x = 0;
         f._aiVel.y = 0;
+        f._aiSettled = false;
         roles[i] = { idx: i, role: f._current_mode };
         continue;
       }
@@ -480,7 +638,8 @@ export class ImprovedAIController {
           blues,
           entry.f,
           reserved,
-          safeBounds
+          safeBounds,
+          this._smoothTargets.get(entry.f)
         );
         reserved.push(spot);
         targets.set(entry.f, {
@@ -519,15 +678,18 @@ export class ImprovedAIController {
       const defenders = eligible.filter((e) => !guardEntry || e.f !== guardEntry.f);
       let presserEntry = null;
       if (defenders.length > 0) {
-        let bestD = Infinity;
+        let bestScore = Infinity;
         for (let i = 0; i < defenders.length; i++) {
           const d = dist2D(defenders[i].f.pos, redCarrier.pos);
-          if (d < bestD) {
-            bestD = d;
+          const bonus = defenders[i].f === this._lastBluePresser ? ROLE_SWITCH_HYSTERESIS : 0;
+          const score = d - bonus;
+          if (score < bestScore) {
+            bestScore = score;
             presserEntry = defenders[i];
           }
         }
       }
+      this._lastBluePresser = presserEntry ? presserEntry.f : null;
 
       if (presserEntry) {
         const carrierVel = redCarrier.get_calculated_velocity();
@@ -558,10 +720,12 @@ export class ImprovedAIController {
           const m = markers[i];
           let targetRed = null;
           let bestScore = Infinity;
+          const prevMarked = this._lastBlueMarkTargets.get(m.f);
           for (let j = 0; j < redReceivers.length; j++) {
             const rr = redReceivers[j];
             if (claimed.has(rr)) continue;
-            const d = dist2D(m.f.pos, rr.pos) + (rr.pos.x + 1200) * 0.25;
+            const bonus = rr === prevMarked ? ROLE_SWITCH_HYSTERESIS : 0;
+            const d = dist2D(m.f.pos, rr.pos) + (rr.pos.x + 1200) * 0.25 - bonus;
             if (d < bestScore) {
               bestScore = d;
               targetRed = rr;
@@ -569,6 +733,7 @@ export class ImprovedAIController {
           }
           if (targetRed) {
             claimed.add(targetRed);
+            this._lastBlueMarkTargets.set(m.f, targetRed);
             const markPos = clampToBounds(
               {
                 x: Util.lerp(targetRed.pos.x, redCarrier.pos.x, 0.28) - 25,
@@ -604,6 +769,7 @@ export class ImprovedAIController {
       // Compute velocity-predicted intercept per candidate and find closest uncommanded Blue
       let closestChaser = null;
       let closestChaserDist = Infinity;
+      let closestChaserScore = Infinity;
       let closestIntercept = clampToBounds(ballPos, safeBounds);
 
       for (let i = 0; i < eligible.length; i++) {
@@ -618,12 +784,16 @@ export class ImprovedAIController {
           safeBounds
         );
         const dInt = dist2D(e.f.pos, intercept);
-        if (dInt < closestChaserDist) {
+        const bonus = e.f === this._lastBlueChaser ? ROLE_SWITCH_HYSTERESIS : 0;
+        const score = dInt - bonus;
+        if (score < closestChaserScore) {
+          closestChaserScore = score;
           closestChaserDist = dInt;
           closestChaser = e;
           closestIntercept = intercept;
         }
       }
+      this._lastBlueChaser = closestChaser ? closestChaser.f : null;
 
       // Check if a PlayerCommand-controlled Blue is already closer & heading straight at the ball
       let commandedCloserChaser = false;
@@ -685,7 +855,8 @@ export class ImprovedAIController {
           blues,
           supporters[i].f,
           reserved,
-          safeBounds
+          safeBounds,
+          this._smoothTargets.get(supporters[i].f)
         );
         reserved.push(spot);
         targets.set(supporters[i].f, {
@@ -718,9 +889,10 @@ export class ImprovedAIController {
         this._stats.blueSupportTicks += 1;
       }
 
+      const smoothTarget = this._smoothTargetFor(f, plan.target, plan.role);
       this._moveBlueFootballer(
         f,
-        plan.target,
+        smoothTarget,
         plan.deadzone,
         plan.speedScale,
         blues,
@@ -738,16 +910,22 @@ export class ImprovedAIController {
     if (preferKeeper) {
       for (let i = 0; i < entries.length; i++) {
         if (entries[i].f.bot?.FieldPosition === FieldPosition.Keeper) {
+          this._lastBlueGuard = entries[i].f;
           return entries[i];
         }
       }
     }
     let deepest = entries[0];
+    let bestScore = deepest.f.pos.x - (deepest.f === this._lastBlueGuard ? ROLE_SWITCH_HYSTERESIS : 0);
     for (let i = 1; i < entries.length; i++) {
-      if (entries[i].f.pos.x < deepest.f.pos.x) {
+      const score =
+        entries[i].f.pos.x - (entries[i].f === this._lastBlueGuard ? ROLE_SWITCH_HYSTERESIS : 0);
+      if (score < bestScore) {
+        bestScore = score;
         deepest = entries[i];
       }
     }
+    this._lastBlueGuard = deepest.f;
     return deepest;
   }
 
@@ -756,23 +934,40 @@ export class ImprovedAIController {
     const dy = target.y - f.pos.y;
     const dist = Math.hypot(dx, dy);
 
-    const sep = computeTeammateSeparation(f, blues, blueCarrier);
-    const hasSep = Math.hypot(sep.x, sep.y) > 0.08;
+    const sep = computeTeammateSeparation(f, blues, blueCarrier, target, safeBounds);
+    const sepMag = Math.hypot(sep.x, sep.y);
+    const hasSep = sepMag > 0.1;
+    const hasStrongSep = sepMag > 0.35;
+
+    // Hysteresis settle state prevents boundary chatter around deadzone
+    if (f._aiSettled) {
+      if (dist > deadzone + SETTLE_HYSTERESIS || hasStrongSep) {
+        f._aiSettled = false;
+      }
+    } else if (dist <= deadzone && !hasStrongSep) {
+      f._aiSettled = true;
+    }
 
     const maxSpd = BLUE_MAX_SPEED_PER_TICK * speedScale;
     let desVx = 0;
     let desVy = 0;
 
-    if (dist > deadzone) {
-      const ramp = dist < deadzone * 2.5 ? Util.clamp((dist - deadzone) / (deadzone * 1.5), 0.3, 1.0) : 1.0;
+    if (!f._aiSettled && dist > deadzone * 0.5) {
+      const slowRadius = Math.max(95, deadzone * 3.5);
+      const ramp = Util.clamp(
+        (dist - deadzone * 0.5) / Math.max(1, slowRadius - deadzone * 0.5),
+        0,
+        1
+      );
       const spd = maxSpd * ramp;
       desVx = (dx / dist) * spd;
       desVy = (dy / dist) * spd;
     }
 
     if (hasSep) {
-      desVx += sep.x * 2.4;
-      desVy += sep.y * 2.4;
+      const sepGain = f._aiSettled ? 1.0 : 1.9;
+      desVx += sep.x * sepGain;
+      desVy += sep.y * sepGain;
       const mag = Math.hypot(desVx, desVy);
       if (mag > maxSpd) {
         desVx = (desVx / mag) * maxSpd;
@@ -780,10 +975,16 @@ export class ImprovedAIController {
       }
     }
 
-    if (dist <= deadzone && !hasSep) {
-      f._aiVel.x = 0;
-      f._aiVel.y = 0;
-      f._facingSign = ballPos.x >= f.pos.x ? 1 : -1;
+    if (f._aiSettled && !hasStrongSep) {
+      f._aiVel.x *= 0.7;
+      f._aiVel.y *= 0.7;
+      if (Math.hypot(f._aiVel.x, f._aiVel.y) < 0.08) {
+        f._aiVel.x = 0;
+        f._aiVel.y = 0;
+      }
+      if (Math.abs(ballPos.x - f.pos.x) > FACING_BALL_DEADBAND) {
+        f.set_facing_smooth(ballPos.x >= f.pos.x ? 1 : -1);
+      }
       return;
     }
 
@@ -800,27 +1001,34 @@ export class ImprovedAIController {
       f._aiVel.y = desVy;
     }
 
+    const rawStepX = f._aiVel.x * Util.dt_scale;
+    const rawStepY = f._aiVel.y * Util.dt_scale;
     const guarded = guardAgainstTeammateBump(
       f,
-      f._aiVel.x * Util.dt_scale,
-      f._aiVel.y * Util.dt_scale,
+      rawStepX,
+      rawStepY,
       blues,
       blueCarrier
     );
-    f._aiVel.x = guarded.x;
-    f._aiVel.y = guarded.y;
+    const dtInv = Util.dt_scale > 0.001 ? 1 / Util.dt_scale : 1;
+    f._aiVel.x = Util.lerp(f._aiVel.x, guarded.x * dtInv, 0.5);
+    f._aiVel.y = Util.lerp(f._aiVel.y, guarded.y * dtInv, 0.5);
 
-    const clamped = clampToBounds(
-      { x: f.pos.x + guarded.x, y: f.pos.y + guarded.y },
-      safeBounds
+    const nextPos = stepWithinBounds(
+      f.pos,
+      guarded.x,
+      guarded.y,
+      safeBounds,
+      maxSpd
     );
-    f.pos.x = clamped.x;
-    f.pos.y = clamped.y;
+    const movedX = nextPos.x - f.pos.x;
+    f.pos.x = nextPos.x;
+    f.pos.y = nextPos.y;
 
-    if (Math.abs(f._aiVel.x) > 0.15) {
-      f._facingSign = f._aiVel.x >= 0 ? 1 : -1;
-    } else {
-      f._facingSign = ballPos.x >= f.pos.x ? 1 : -1;
+    if (Math.abs(movedX) > 0.55) {
+      f.set_facing_smooth(movedX >= 0 ? 1 : -1);
+    } else if (Math.abs(ballPos.x - f.pos.x) > FACING_BALL_DEADBAND) {
+      f.set_facing_smooth(ballPos.x >= f.pos.x ? 1 : -1);
     }
   }
 
@@ -912,7 +1120,17 @@ export class ImprovedAIController {
         const ballDistToGoal = dist2D(ballPos, goalCenter);
         const fetchRange = 460 + cfg.tier * 60;
 
-        if (looseBall && ballDistToGoal <= fetchRange) {
+        if (!looseBall) {
+          this._keeperIntercepting = false;
+        } else if (this._keeperIntercepting) {
+          if (ballDistToGoal > fetchRange + 90) {
+            this._keeperIntercepting = false;
+          }
+        } else if (ballDistToGoal <= fetchRange) {
+          this._keeperIntercepting = true;
+        }
+
+        if (this._keeperIntercepting) {
           keeperIntercepting = true;
           const d = dist2D(kf.pos, ballPos);
           const lead = Util.clamp(d / 10, 0, 22) * cfg.interceptLookahead;
@@ -941,14 +1159,16 @@ export class ImprovedAIController {
             const tHit = (gx - ballPos.x) / ballVel.x;
             if (tHit > 0 && tHit < 100) {
               const predY = Util.clamp(ballPos.y + ballVel.y * tHit, -540, -180);
-              gy = Util.lerp(gy, predY, cfg.goaliePredictFactor);
+              const predBlend =
+                Util.clamp((ballVel.x - 1.0) / 3.0, 0, 1) * cfg.goaliePredictFactor;
+              gy = Util.lerp(gy, predY, predBlend);
             }
           }
 
           plans.set(kf, {
             target: { x: gx, y: gy },
             role: 'KeeperGuard',
-            deadzone: 12,
+            deadzone: 16,
             evadeBlues: false,
           });
         }
@@ -1006,7 +1226,8 @@ export class ImprovedAIController {
           reds,
           entry.f,
           reserved,
-          safeMinBounds
+          safeMinBounds,
+          this._smoothTargets.get(entry.f)
         );
         reserved.push(spot);
         plans.set(entry.f, {
@@ -1033,7 +1254,8 @@ export class ImprovedAIController {
           reds,
           entry.f,
           reserved,
-          safeMinBounds
+          safeMinBounds,
+          this._smoothTargets.get(entry.f)
         );
         reserved.push(spot);
         plans.set(entry.f, {
@@ -1050,9 +1272,18 @@ export class ImprovedAIController {
 
       const sortedByCarrier = fieldReds
         .slice()
-        .sort((a, b) => dist2D(a.f.pos, blueCarrier.pos) - dist2D(b.f.pos, blueCarrier.pos));
+        .sort((a, b) => {
+          const sa =
+            dist2D(a.f.pos, blueCarrier.pos) -
+            (this._lastRedPressers.has(a.f) ? ROLE_SWITCH_HYSTERESIS : 0);
+          const sb =
+            dist2D(b.f.pos, blueCarrier.pos) -
+            (this._lastRedPressers.has(b.f) ? ROLE_SWITCH_HYSTERESIS : 0);
+          return sa - sb;
+        });
 
       const pressers = sortedByCarrier.slice(0, Math.min(activePressCount, sortedByCarrier.length));
+      this._lastRedPressers = new Set(pressers.map((p) => p.f));
       const markers = sortedByCarrier.slice(pressers.length);
       const blueVel = blueCarrier.get_calculated_velocity();
 
@@ -1085,10 +1316,12 @@ export class ImprovedAIController {
         const m = markers[i];
         let targetBlue = null;
         let bestScore = Infinity;
+        const prevMarkedBlue = this._lastRedMarkTargets.get(m.f);
         for (let j = 0; j < blueReceivers.length; j++) {
           const br = blueReceivers[j];
           if (claimedBlues.has(br)) continue;
-          const score = dist2D(m.f.pos, br.pos) - br.pos.x * 0.25;
+          const bonus = br === prevMarkedBlue ? ROLE_SWITCH_HYSTERESIS : 0;
+          const score = dist2D(m.f.pos, br.pos) - br.pos.x * 0.25 - bonus;
           if (score < bestScore) {
             bestScore = score;
             targetBlue = br;
@@ -1097,6 +1330,7 @@ export class ImprovedAIController {
 
         if (targetBlue) {
           claimedBlues.add(targetBlue);
+          this._lastRedMarkTargets.set(m.f, targetBlue);
           const goalAnchor = { x: RIGHT_GOAL_X - 320, y: GOAL_CENTER_Y };
           const lanePoint = {
             x: Util.lerp(targetBlue.pos.x, blueCarrier.pos.x, 0.28),
@@ -1171,7 +1405,7 @@ export class ImprovedAIController {
           evadeBlues: false,
         });
       } else if (!keeperIntercepting && fieldReds.length > 0) {
-        let bestD = Infinity;
+        let bestScore = Infinity;
         let bestPt = clampToBounds(ballPos, safeMinBounds);
         for (let i = 0; i < fieldReds.length; i++) {
           const e = fieldReds[i];
@@ -1184,13 +1418,15 @@ export class ImprovedAIController {
             },
             safeMinBounds
           );
-          const dPt = dist2D(e.f.pos, pt);
-          if (dPt < bestD) {
-            bestD = dPt;
+          const bonus = e.f === this._lastRedChaser ? ROLE_SWITCH_HYSTERESIS : 0;
+          const score = dist2D(e.f.pos, pt) - bonus;
+          if (score < bestScore) {
+            bestScore = score;
             primaryChaser = e;
             bestPt = pt;
           }
         }
+        this._lastRedChaser = primaryChaser ? primaryChaser.f : null;
         if (primaryChaser) {
           plans.set(primaryChaser.f, {
             target: bestPt,
@@ -1202,10 +1438,14 @@ export class ImprovedAIController {
       }
 
       const others = fieldReds.filter((e) => !primaryChaser || e.f !== primaryChaser.f);
+      // Keep the same DefendCover player across ticks when possible to avoid role swapping
+      let coverEntry = others.find((e) => e.f === this._lastRedCover) || others[0] || null;
+      this._lastRedCover = coverEntry ? coverEntry.f : null;
       const reserved = [];
+      let supportIdx = 0;
       for (let i = 0; i < others.length; i++) {
         const e = others[i];
-        if (i === 0) {
+        if (e === coverEntry) {
           // One defensive cover player between ball and Red goal (pushed closer into active midfield)
           const coverPos = clampToBounds(
             {
@@ -1222,7 +1462,8 @@ export class ImprovedAIController {
             evadeBlues: false,
           });
         } else {
-          const laneY = RED_SUPPORT_LANES[(i - 1) % RED_SUPPORT_LANES.length];
+          const laneY = RED_SUPPORT_LANES[supportIdx % RED_SUPPORT_LANES.length];
+          supportIdx++;
           const anchor = {
             x: Util.clamp(ballPos.x - 180 - cfg.counterattackBoost * 160, -820, 680),
             y: laneY,
@@ -1234,7 +1475,8 @@ export class ImprovedAIController {
             reds,
             e.f,
             reserved,
-            safeMinBounds
+            safeMinBounds,
+            this._smoothTargets.get(e.f)
           );
           reserved.push(spot);
           plans.set(e.f, {
@@ -1261,9 +1503,10 @@ export class ImprovedAIController {
       }
 
       roles[i] = { idx: i, role: plan.role };
+      const smoothTarget = this._smoothTargetFor(f, plan.target, plan.role);
       this._moveRedBot(
         f,
-        plan.target,
+        smoothTarget,
         plan.deadzone,
         plan.evadeBlues,
         cfg,
@@ -1272,7 +1515,8 @@ export class ImprovedAIController {
         blues,
         redCarrier,
         safeMinBounds,
-        hardBounds
+        hardBounds,
+        ballPos
       );
     }
 
@@ -1443,7 +1687,8 @@ export class ImprovedAIController {
     blues,
     redCarrier,
     safeMinBounds,
-    hardBounds
+    hardBounds,
+    ballPos
   ) {
     const steering = f.bot?.Steering;
     const curVel = steering
@@ -1454,14 +1699,30 @@ export class ImprovedAIController {
     const dy = target.y - f.pos.y;
     const dist = Math.hypot(dx, dy);
 
-    const sep = computeTeammateSeparation(f, reds, redCarrier, 125, 155);
-    const hasSep = Math.hypot(sep.x, sep.y) > 0.08;
+    const sep = computeTeammateSeparation(f, reds, redCarrier, target, safeMinBounds, 118, 148);
+    const sepMag = Math.hypot(sep.x, sep.y);
+    const hasSep = sepMag > 0.1;
+    const hasStrongSep = sepMag > 0.35;
+
+    // Hysteresis settle state prevents boundary chatter around target
+    if (f._aiSettled) {
+      if (dist > deadzone + SETTLE_HYSTERESIS || hasStrongSep || evadeBlues) {
+        f._aiSettled = false;
+      }
+    } else if (dist <= deadzone && !hasStrongSep && !evadeBlues) {
+      f._aiSettled = true;
+    }
 
     let desiredX = 0;
     let desiredY = 0;
 
-    if (dist > deadzone) {
-      const ramp = dist < 80 ? Util.clamp(dist / 80, 0.35, 1.0) : 1.0;
+    if (!f._aiSettled && dist > deadzone * 0.5) {
+      const slowRadius = Math.max(110, deadzone * 4.0);
+      const ramp = Util.clamp(
+        (dist - deadzone * 0.5) / Math.max(1, slowRadius - deadzone * 0.5),
+        0,
+        1
+      );
       const spd = cfg.maxSpeed * ramp;
       desiredX = (dx / dist) * spd;
       desiredY = (dy / dist) * spd;
@@ -1479,10 +1740,8 @@ export class ImprovedAIController {
         const bd = Math.hypot(bx, by);
         if (bd < 250 && bd > 0.01) {
           const w = ((250 - bd) / 250) * cfg.dribbleEvadeWeight;
-          // Push mostly laterally (Y) and slightly away (X) so carrier still drives toward left goal
           evX += (bx / bd) * w * 70;
           evY += (by / bd) * w * 195;
-          // If defender is directly ahead in X and aligned in Y, break toward open vertical half
           if (Math.abs(by) < 55 && b.pos.x < f.pos.x) {
             const breakDir = f.pos.y > GOAL_CENTER_Y ? -1 : 1;
             evY += breakDir * w * 150;
@@ -1495,8 +1754,9 @@ export class ImprovedAIController {
 
     // Teammate separation (anti-bump)
     if (hasSep) {
-      desiredX += sep.x * 165;
-      desiredY += sep.y * 165;
+      const sepGain = f._aiSettled ? 70 : 125;
+      desiredX += sep.x * sepGain;
+      desiredY += sep.y * sepGain;
     }
 
     // Soft inward steering near minGameBounds
@@ -1511,16 +1771,20 @@ export class ImprovedAIController {
       desiredY = (desiredY / desMag) * cfg.maxSpeed;
     }
 
-    if (dist <= deadzone && !hasSep && !evadeBlues) {
-      curVel.x *= 0.6;
-      curVel.y *= 0.6;
-      if (Math.hypot(curVel.x, curVel.y) < 4) {
+    if (f._aiSettled && !hasStrongSep && !evadeBlues) {
+      curVel.x *= 0.72;
+      curVel.y *= 0.72;
+      if (Math.hypot(curVel.x, curVel.y) < 5) {
         curVel.x = 0;
         curVel.y = 0;
       }
+      if (ballPos && Math.abs(ballPos.x - f.pos.x) > FACING_BALL_DEADBAND) {
+        f.set_facing_smooth(ballPos.x >= f.pos.x ? 1 : -1);
+      }
     } else {
-      let fx = (desiredX - curVel.x) * 6.0;
-      let fy = (desiredY - curVel.y) * 6.0;
+      const gain = dist < 90 ? 4.2 : 5.5;
+      let fx = (desiredX - curVel.x) * gain;
+      let fy = (desiredY - curVel.y) * gain;
       const fMag = Math.hypot(fx, fy);
       if (fMag > cfg.maxForce) {
         fx = (fx / fMag) * cfg.maxForce;
@@ -1543,15 +1807,21 @@ export class ImprovedAIController {
       redCarrier
     );
 
-    const nextPos = clampToBounds(
-      { x: f.pos.x + guardedStep.x, y: f.pos.y + guardedStep.y },
-      hardBounds
+    const maxStep = Math.max(4.5, cfg.maxSpeed * dt * 1.2);
+    const nextPos = stepWithinBounds(
+      f.pos,
+      guardedStep.x,
+      guardedStep.y,
+      hardBounds,
+      maxStep
     );
+    const movedX = nextPos.x - f.pos.x;
+    const movedY = nextPos.y - f.pos.y;
     f.pos.x = nextPos.x;
     f.pos.y = nextPos.y;
 
-    const finalVx = dt > 0 ? guardedStep.x / dt : 0;
-    const finalVy = dt > 0 ? guardedStep.y / dt : 0;
+    const finalVx = dt > 0 ? movedX / dt : 0;
+    const finalVy = dt > 0 ? movedY / dt : 0;
 
     if (steering) {
       steering._maxSpeed = cfg.maxSpeed;
