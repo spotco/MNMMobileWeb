@@ -166,9 +166,6 @@ export class UIPanelTV {
           2
         );
       } else {
-        if (this.main.saveManager) {
-          this.main.saveManager.recordWin();
-        }
         this._chats.push_message("I can't believe it! The Blues pulled through...", 1);
         this._chats.push_message('...and won in BREATHTAKING fashon!', 2);
         this._chats.push_message(

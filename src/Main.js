@@ -7,6 +7,7 @@ import {
   PanelIds,
   PauseFlags,
   RepeatReason,
+  Team,
 } from './Constants.js';
 import { Util } from './Util.js';
 import { SaveManager } from './SaveManager.js';
@@ -235,7 +236,7 @@ export class MainApp {
     this.audioController.setMuted(this.saveManager.isMuted());
 
     // Instantiate core game controllers & stadium
-    this.fieldController = new FieldController(this.sceneData);
+    this.fieldController = new FieldController(this);
     this.gameCamera = new FollowCamera(this);
     this.stadium = new StadiumEnvironment(this);
     this.levelController = new LevelController(this);
@@ -401,9 +402,11 @@ export class MainApp {
       this.audioController.unlock();
 
       if (!e.repeat) {
-        this.inputState.justPressedKeys.add(keyLower);
+        if (code) this.inputState.justPressedKeys.add(code);
+        if (keyLower) this.inputState.justPressedKeys.add(keyLower);
       }
-      this.inputState.keysDown.add(keyLower);
+      if (code) this.inputState.keysDown.add(code);
+      if (keyLower) this.inputState.keysDown.add(keyLower);
 
       if (e.repeat) return;
 
@@ -424,18 +427,6 @@ export class MainApp {
           this.levelController.StartLevel(StartMode.Sequence);
           return;
         }
-        if (keyLower >= '1' && keyLower <= '5') {
-          const idx = Number(keyLower) - 1;
-          const lc = this.levelController;
-          if (
-            lc.m_currentMode === LevelControllerMode.Timeout &&
-            lc.m_playerTeamFootballers &&
-            idx < lc.m_playerTeamFootballers.length
-          ) {
-            lc.m_timeoutSelectedFootballer = lc.m_playerTeamFootballers[idx];
-          }
-          return;
-        }
       } else if (this.currentPanel && this.currentPanel.onKeyDown) {
         if (code === 'Space' || code === 'Enter') {
           this.currentPanel.onKeyDown(code);
@@ -444,8 +435,10 @@ export class MainApp {
     });
 
     window.addEventListener('keyup', (e) => {
+      const code = e.code;
       const keyLower = (e.key || '').toLowerCase();
-      this.inputState.keysDown.delete(keyLower);
+      if (code) this.inputState.keysDown.delete(code);
+      if (keyLower) this.inputState.keysDown.delete(keyLower);
     });
 
     window.addEventListener('blur', () => {
@@ -652,15 +645,7 @@ export class MainApp {
       triggerGoal(forTeam = 'player') {
         const lc = app.levelController;
         if (!lc || app.currentPanelId !== PanelIds.Game) return;
-        if (forTeam === 'player') {
-          // Player scores on enemy goal (right side)
-          const pt = app.sceneData.field?.rightGoalLineTop || [1180, -360, 0];
-          lc.enemy_goal_score({ x: pt[0], y: -360, z: 0 });
-        } else {
-          // Enemy scores on player goal (left side)
-          const pt = app.sceneData.field?.leftGoalLineTop || [-1180, -360, 0];
-          lc.player_goal_score({ x: pt[0], y: -360, z: 0 });
-        }
+        lc.triggerScore(forTeam === 'player' ? Team.PlayerTeam : Team.EnemyTeam);
       },
 
       triggerTimeoutEnd() {

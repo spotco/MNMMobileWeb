@@ -21,9 +21,10 @@ function cloneVec3(v) {
 }
 
 export class FieldController {
-  constructor(main) {
-    this.main = main;
-    const fieldData = main.sceneData.field;
+  constructor(mainOrSceneData) {
+    this.main = mainOrSceneData?.sceneData ? mainOrSceneData : null;
+    const sceneData = mainOrSceneData?.sceneData || mainOrSceneData || {};
+    const fieldData = sceneData.field || {};
 
     this._leftGoalLineTop = toVec3(fieldData.leftGoalLineTop);
     this._leftGoalLineBottom = toVec3(fieldData.leftGoalLineBottom);

@@ -16,19 +16,19 @@
 - [x] Implement `src/game/LevelController.js` & `src/game/InGameCommentaryManager.js`
 - [x] Implement `src/panels/ChatManager.js`, `src/panels/UIPanelTitle.js`, `src/panels/UIPanelTV.js`, `src/panels/UiPanelGame.js`
 - [x] Implement `src/Main.js` (60Hz fixed-step loop, panel manager, `window.__GAME_DEBUG__`)
-- [ ] Verify vertical slice boots cleanly in headless Chromium on port `8102`
+- [x] Verify vertical slice boots cleanly in headless Chromium on port `8102`
 
 ## Milestone 3: Full AI, Campaign, Controls & Polish
 - [x] Implement complete Enemy AI: `src/ai/FSM.js`, `src/ai/Steering.js`, `src/ai/BotBase.js`, `src/ai/BotStates.js`, `src/ai/TeamBase.js`, `src/ai/TeamStates.js`
-- [ ] Verify all 3 quarters (`Level1` 3v3 1ST, `Level2` 4v4 2ND, `Level3` 5v5 4TH) + Victory TV finale + ScoredOn & Timeout replay flows
-- [ ] Verify live stadium RenderTexture on TV monitor inside `UIPanelTV`
-- [ ] Verify desktop + mobile controls: tap/click move, double-tap+hold & right-click/Shift+drag throw aiming with 3D Bezier arc, timeout tactical pause + teammate dragging + `1`-`5` hotkeys, `WASD`/arrows, `Space`/`P`/`Esc`, `R` restart, `M` mute
-- [ ] Verify all particles (blood, ball trail, catch, collision, confetti, ref notice), referee out-of-bounds throw-ins, monster goalpost chomp & wiggling tongues, talking skeleton heads & voice blips
-- [ ] Verify `localStorage` save persistence (progress, wins, goals, mute)
+- [x] Verify all 3 quarters (`Level1` 3v3 1ST, `Level2` 4v4 2ND, `Level3` 5v5 4TH) + Victory TV finale + ScoredOn & Timeout replay flows
+- [x] Verify live stadium RenderTexture on TV monitor inside `UIPanelTV`
+- [x] Verify desktop + mobile controls: tap/click move, double-tap+hold & right-click/Shift+drag throw aiming with 3D Bezier arc, timeout tactical pause + teammate dragging + `1`-`5` hotkeys, `WASD`/arrows, `Space`/`P`/`Esc`, `R` restart, `M` mute
+- [x] Verify all particles (blood, ball trail, catch, collision, confetti, ref notice), referee out-of-bounds throw-ins, monster goalpost chomp & wiggling tongues, talking skeleton heads & voice blips
+- [x] Verify `localStorage` save persistence (progress, wins, goals, mute)
 
 ## Milestone 4: Independent Reviewer QA & Sign-Off
-- [ ] Reviewer runs full Playwright automated gameplay & visual suite on port `8102`
-- [ ] Reviewer inspects PNG screenshots of Title, TV Studio, Match Opening, Live Gameplay, Aiming Throw Arc, Tactical Timeout, Goal Celebration, Level 2/3, and Victory Finale using `read_file`
-- [ ] Zero 404s, zero console/page errors, zero visual/layout/clipping bugs
-- [ ] Fix any Reviewer findings and re-verify until Reviewer signs off PASS
-- [ ] Final clean local git commits and Coordinator report
+- [x] Reviewer runs full Playwright automated gameplay & visual suite on port `8102`
+- [x] Reviewer inspects PNG screenshots of Title, TV Studio, Match Opening, Live Gameplay, Aiming Throw Arc, Tactical Timeout, Goal Celebration, Level 2/3, and Victory Finale using `read_file`
+- [x] Zero 404s, zero console/page errors, zero visual/layout/clipping bugs
+- [x] Fix any Reviewer findings and re-verify until Reviewer signs off PASS
+- [x] Final clean local git commits and Coordinator report

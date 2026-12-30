@@ -125,9 +125,6 @@ export class LevelController {
     this._enemy_team_score = 0;
     this._time_remaining_ms = 300000;
     this._quarter_display = '1ST';
-
-    // Edge-trigger key memory for pause toggle & teammate hotkeys
-    this._prevPauseKeyDown = false;
   }
 
   get CurrentDifficulty() {
@@ -459,22 +456,6 @@ export class LevelController {
 
   fixedUpdate() {
     if (this.main.currentPanelId !== PanelIds.Game) return;
-
-    // Desktop keyboard pause toggle (Space / P / Escape)
-    const keysDown = this.main.inputState?.keysDown;
-    const pauseKeyNow = Boolean(
-      keysDown &&
-        (keysDown.has('Space') || keysDown.has('KeyP') || keysDown.has('Escape'))
-    );
-    if (pauseKeyNow && !this._prevPauseKeyDown) {
-      if (
-        this.m_currentMode === LevelControllerMode.GamePlay ||
-        this.m_currentMode === LevelControllerMode.Timeout
-      ) {
-        this._control_manager.notify_pause_button_toggled();
-      }
-    }
-    this._prevPauseKeyDown = pauseKeyNow;
 
     // Update component-level FixedUpdates (matching Unity MonoBehaviour.FixedUpdate)
     this.m_playerGoal.fixedUpdate();
@@ -1166,7 +1147,7 @@ export class LevelController {
 
   render(renderer) {
     // 1. Stadium field, stands, benches, fans, cheerleaders
-    this.main.stadium?.render(renderer);
+    this.main.stadium?.render(renderer, { showMnmLogo: false });
 
     // 2. Monster goalposts
     this.m_playerGoal.render(renderer);

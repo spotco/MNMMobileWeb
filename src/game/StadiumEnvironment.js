@@ -52,7 +52,10 @@ export class StadiumEnvironment {
     }
   }
 
-  render(renderer) {
+  render(renderer, opts = {}) {
+    const showMnmLogo =
+      opts && opts.showMnmLogo !== undefined ? opts.showMnmLogo : this.showMnmLogo;
+
     // 1. Grass & end zones (orders -15..-1)
     for (let i = 0; i < this.grounds.length; i++) {
       const g = this.grounds[i];
@@ -93,7 +96,7 @@ export class StadiumEnvironment {
     }
 
     // 4. Optional giant field MNM logo (shown during TV broadcast camera feed)
-    if (this.showMnmLogo && this.mnmLogo) {
+    if (showMnmLogo && this.mnmLogo) {
       const logo = this.mnmLogo;
       renderer.drawSprite({
         imgPath: logo.sprite,

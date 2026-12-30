@@ -278,6 +278,7 @@ export class UIPanelTitle {
     // Live animated stadium in the background
     if (this.main.stadium) {
       this.main.stadium.render(renderer, { showMnmLogo: false });
+      renderer.flush();
     }
 
     const env = this.titleEnv;

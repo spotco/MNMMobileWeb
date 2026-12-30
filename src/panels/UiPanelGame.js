@@ -273,9 +273,6 @@ export class UiPanelGame {
     if (this.main.gameCamera) {
       this.main.gameCamera.applyToRenderer(renderer);
     }
-    if (this.main.stadium) {
-      this.main.stadium.render(renderer, { showMnmLogo: false });
-    }
     if (this.main.levelController) {
       this.main.levelController.render(renderer);
     }
